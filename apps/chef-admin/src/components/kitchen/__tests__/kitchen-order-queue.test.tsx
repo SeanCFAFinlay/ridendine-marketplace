@@ -331,4 +331,66 @@ describe('KitchenOrderQueue', () => {
     });
     expect(playNewOrderChime).toHaveBeenCalledTimes(1);
   });
+
+  it('supports prep-time picker on accept, +10m delay, and driver arrival badge', async () => {
+    (global.fetch as jest.Mock).mockResolvedValue({
+      ok: true,
+      json: async () => ({ success: true, data: { updated: true } }),
+    });
+
+    render(
+      <KitchenOrderQueue
+        tickets={[
+          ticket({ id: 'ord-prep', status: 'pending', orderNumber: 'RD-P1' }),
+          ticket({
+            id: 'ord-ready',
+            status: 'ready_for_pickup',
+            orderNumber: 'RD-R1',
+            driverName: 'Mike Chen',
+            deliveryStatus: 'arrived_at_pickup',
+          }),
+        ]}
+        storefrontId="sf-1"
+      />
+    );
+
+    // Driver arrival banner rendered on Ready ticket
+    expect(screen.getByText(/Mike Chen — Driver at pickup!/i)).toBeInTheDocument();
+
+    // Select 30m prep preset and tap Accept
+    fireEvent.click(screen.getByRole('button', { name: '30m' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Accept' }));
+
+    await waitFor(() => {
+      expect(global.fetch).toHaveBeenCalledWith(
+        '/api/orders/ord-prep',
+        expect.objectContaining({
+          method: 'PATCH',
+          body: JSON.stringify({
+            action: 'accept',
+            status: 'accepted',
+            estimatedPrepMinutes: 30,
+          }),
+        })
+      );
+    });
+
+    // Now accepted — wait for in-flight Accept to clear, then tap +10m delay button
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: '+10m' })).not.toBeDisabled();
+    });
+    fireEvent.click(screen.getByRole('button', { name: '+10m' }));
+    await waitFor(() => {
+      expect(global.fetch).toHaveBeenCalledWith(
+        '/api/orders/ord-prep',
+        expect.objectContaining({
+          method: 'PATCH',
+          body: JSON.stringify({
+            action: 'update_prep_time',
+            estimatedPrepMinutes: 40,
+          }),
+        })
+      );
+    });
+  });
 });

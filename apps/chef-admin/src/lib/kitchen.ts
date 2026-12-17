@@ -40,6 +40,16 @@ export interface ActiveOrder {
   customer_id?: string | null;
   estimated_ready_at?: string | null;
   prep_started_at?: string | null;
+  delivery?:
+    | {
+        status?: string | null;
+        driver?: { first_name?: string | null; last_name?: string | null; phone?: string | null } | null;
+      }
+    | Array<{
+        status?: string | null;
+        driver?: { first_name?: string | null; last_name?: string | null; phone?: string | null } | null;
+      }>
+    | null;
 }
 
 export interface KitchenTicket {
@@ -52,6 +62,9 @@ export interface KitchenTicket {
   estimatedPrepMinutes: number | null;
   specialInstructions: string | null;
   customerName: string | null;
+  driverName?: string | null;
+  driverPhone?: string | null;
+  deliveryStatus?: string | null;
   items: {
     name: string;
     quantity: number;
@@ -271,6 +284,12 @@ export function mapActiveOrdersToTickets(
 
     const totalQty = items.reduce((sum, i) => sum + i.quantity, 0);
 
+    const deliveryRow = Array.isArray(order.delivery) ? order.delivery[0] : order.delivery;
+    const driverObj = deliveryRow?.driver ?? null;
+    const driverName = driverObj
+      ? `${driverObj.first_name ?? ''} ${driverObj.last_name ?? ''}`.trim() || null
+      : null;
+
     return {
       id: order.id,
       orderNumber: order.order_number ?? '',
@@ -281,6 +300,9 @@ export function mapActiveOrdersToTickets(
       estimatedPrepMinutes: order.estimated_prep_minutes,
       specialInstructions: order.special_instructions ?? null,
       customerName,
+      driverName,
+      driverPhone: driverObj?.phone ?? null,
+      deliveryStatus: deliveryRow?.status ?? null,
       items,
       totalQty,
     };

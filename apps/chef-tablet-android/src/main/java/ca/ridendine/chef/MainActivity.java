@@ -1,11 +1,18 @@
 package ca.ridendine.chef;
 
+import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.Notification;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.bluetooth.BluetoothDevice;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -48,11 +55,15 @@ import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
     private static final String START_URL = "https://chef.ridendine.ca/dashboard/kitchen?tablet=1";
     private static final String ALLOWED_HOST = "chef.ridendine.ca";
-    private static final String APP_VERSION = "1.2.0";
+    private static final String APP_VERSION = "1.3.0";
+    private static final int REQ_BT_PERMISSION = 2001;
 
     private WebView webView;
     private ProgressBar progressBar;
@@ -61,6 +72,8 @@ public class MainActivity extends Activity {
     private LinearLayout errorOverlay;
     private TextView errorDetailText;
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private final ExecutorService printerExecutor = Executors.newSingleThreadExecutor();
+    private EscPosPrinter escPosPrinter;
 
     private boolean hasPageError = false;
     private boolean initialLoadDone = false;
@@ -78,6 +91,9 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+
+        escPosPrinter = new EscPosPrinter(this);
+        KitchenKeepAliveService.ensureChannels(this);
 
         // Keep kitchen tablet screen awake during service
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -120,6 +136,7 @@ public class MainActivity extends Activity {
 
         setContentView(root);
         applyImmersiveMode();
+        startKeepAliveService();
         initDeviceMonitors();
         configureWebView();
 
@@ -129,6 +146,19 @@ public class MainActivity extends Activity {
             initialLoadDone = true;
         } else {
             webView.loadUrl(START_URL);
+        }
+    }
+
+    private void startKeepAliveService() {
+        try {
+            Intent svc = new Intent(this, KitchenKeepAliveService.class);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(svc);
+            } else {
+                startService(svc);
+            }
+        } catch (Exception ignored) {
+            // Foreground service restricted by OS policy — WebView still functions normally
         }
     }
 
@@ -234,7 +264,7 @@ public class MainActivity extends Activity {
         cookieManager.setAcceptCookie(true);
         cookieManager.setAcceptThirdPartyCookies(webView, true);
 
-        // Native bridge for kitchen alerts, device status, printing, and tablet detection
+        // Native bridge for kitchen alerts, Bluetooth ESC/POS printing, notifications, and telemetry
         webView.addJavascriptInterface(new KitchenBridge(), "RideNDineAndroid");
 
         webView.setWebChromeClient(new WebChromeClient() {
@@ -292,7 +322,6 @@ public class MainActivity extends Activity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 initialLoadDone = true;
-                // Fade out branded splash smoothly
                 if (splashOverlay.getVisibility() == View.VISIBLE) {
                     splashOverlay.animate()
                             .alpha(0f)
@@ -303,7 +332,6 @@ public class MainActivity extends Activity {
                 if (!hasPageError) {
                     errorOverlay.setVisibility(View.GONE);
                 }
-                // Hook window.print() so thermal/Android printing works natively
                 view.evaluateJavascript(
                         "(function(){if(!window.__rndPrintPatched){window.__rndPrintPatched=true;"
                                 + "window.print=function(){if(window.RideNDineAndroid){window.RideNDineAndroid.printPage();}};}})();",
@@ -484,7 +512,6 @@ public class MainActivity extends Activity {
 
     @SuppressWarnings("deprecation")
     private void playNativeKitchenAlert() {
-        // Short double-vibration if tablet has vibrator
         try {
             Vibrator vibrator = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
             if (vibrator != null && vibrator.hasVibrator()) {
@@ -497,7 +524,6 @@ public class MainActivity extends Activity {
             }
         } catch (Exception ignored) {}
 
-        // Loud notification ringtone + dual-tone fallback
         try {
             Uri notification = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
             if (notification != null) {
@@ -514,6 +540,71 @@ public class MainActivity extends Activity {
             tg.startTone(ToneGenerator.TONE_PROP_BEEP2, 350);
             handler.postDelayed(tg::release, 500);
         } catch (Exception ignored) {}
+    }
+
+    private void postNewOrderNotification(String orderNumber, String summary) {
+        try {
+            NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) return;
+            Intent openApp = new Intent(this, MainActivity.class);
+            openApp.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            int piFlags = PendingIntent.FLAG_UPDATE_CURRENT
+                    | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
+            PendingIntent pendingIntent = PendingIntent.getActivity(this, 10, openApp, piFlags);
+
+            Notification.Builder builder = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+                    ? new Notification.Builder(this, KitchenKeepAliveService.CHANNEL_ORDERS)
+                    : new Notification.Builder(this);
+
+            Notification n = builder
+                    .setContentTitle("New Order #" + orderNumber)
+                    .setContentText(summary)
+                    .setSmallIcon(R.mipmap.ic_launcher)
+                    .setContentIntent(pendingIntent)
+                    .setAutoCancel(true)
+                    .build();
+            nm.notify((int) (System.currentTimeMillis() % 100000), n);
+        } catch (Exception ignored) {}
+    }
+
+    @SuppressLint("MissingPermission")
+    private void openBluetoothPrinterPicker() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT}, REQ_BT_PERMISSION);
+            return;
+        }
+        List<BluetoothDevice> devices = escPosPrinter.getPairedDevices();
+        if (devices.isEmpty()) {
+            Toast.makeText(this, "No paired Bluetooth printers found. Pair your 80mm printer in Android Bluetooth Settings first.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        String[] labels = new String[devices.size()];
+        for (int i = 0; i < devices.size(); i++) {
+            String name = devices.get(i).getName();
+            labels[i] = (name != null ? name : "Bluetooth Device") + "\n" + devices.get(i).getAddress();
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Select 80mm Bluetooth Printer")
+                .setItems(labels, (dialog, which) -> {
+                    BluetoothDevice picked = devices.get(which);
+                    String name = picked.getName() != null ? picked.getName() : "Thermal Printer";
+                    escPosPrinter.savePrinter(name, picked.getAddress());
+                    Toast.makeText(this, "Selected printer: " + name, Toast.LENGTH_SHORT).show();
+                    pushDeviceStatusToWeb();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_BT_PERMISSION
+                && grantResults.length > 0
+                && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+            openBluetoothPrinterPicker();
+        }
     }
 
     @Override
@@ -561,6 +652,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         cancelAutoRetry();
+        printerExecutor.shutdownNow();
         if (batteryReceiver != null) {
             try {
                 unregisterReceiver(batteryReceiver);
@@ -601,8 +693,50 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public String getPrinterStatus() {
+            return escPosPrinter.getStatusText();
+        }
+
+        @JavascriptInterface
+        public void selectBluetoothPrinter() {
+            runOnUiThread(() -> openBluetoothPrinterPicker());
+        }
+
+        @JavascriptInterface
+        public boolean printEscPosTicket(String ticketText) {
+            if (!escPosPrinter.hasConfiguredPrinter()) return false;
+            printerExecutor.execute(() -> {
+                boolean ok = escPosPrinter.printText(ticketText);
+                if (!ok) {
+                    runOnUiThread(() -> Toast.makeText(
+                            MainActivity.this,
+                            "Bluetooth printer offline — check printer power",
+                            Toast.LENGTH_SHORT
+                    ).show());
+                }
+            });
+            return true;
+        }
+
+        @JavascriptInterface
+        public void testPrintEscPos() {
+            if (!escPosPrinter.hasConfiguredPrinter()) {
+                runOnUiThread(() -> openBluetoothPrinterPicker());
+                return;
+            }
+            String sample = "RIDENDINE TEST\n80MM THERMAL PRINTER\n--------------------------------\n1x Pho Dac Biet\n   NOTE: Extra herbs\n--------------------------------\n*** PRINTER CONNECTED ***";
+            printEscPosTicket(sample);
+            runOnUiThread(() -> Toast.makeText(MainActivity.this, "Sending test ticket to printer...", Toast.LENGTH_SHORT).show());
+        }
+
+        @JavascriptInterface
         public void playOrderAlert() {
             runOnUiThread(() -> playNativeKitchenAlert());
+        }
+
+        @JavascriptInterface
+        public void showNewOrderNotification(String orderNumber, String summary) {
+            runOnUiThread(() -> postNewOrderNotification(orderNumber, summary));
         }
 
         @JavascriptInterface

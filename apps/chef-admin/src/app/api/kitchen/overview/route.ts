@@ -59,7 +59,7 @@ export async function GET(): Promise<Response> {
         adminClient
           .from('orders')
           .select(
-            'id, order_number, status, created_at, special_instructions, customer_id, estimated_ready_at, estimated_prep_minutes, prep_started_at, order_items ( quantity, special_instructions, menu_item:menu_items ( id, name ) )'
+            'id, order_number, status, created_at, special_instructions, customer_id, estimated_ready_at, estimated_prep_minutes, prep_started_at, order_items ( quantity, special_instructions, menu_item:menu_items ( id, name ) ), delivery:deliveries ( status, driver:drivers ( first_name, last_name, phone ) )'
           )
           .eq('storefront_id', storefrontId)
           // Keep partner test-mode orders out of the live kitchen queue.
@@ -133,6 +133,7 @@ export async function GET(): Promise<Response> {
       metrics,
       prepPlan,
       prepBoard,
+      stockItems: menuItems,
       service: {
         isPaused: storefront.is_paused ?? false,
         isActive: storefront.is_active ?? false,

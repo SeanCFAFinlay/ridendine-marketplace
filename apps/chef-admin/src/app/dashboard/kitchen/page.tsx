@@ -24,6 +24,8 @@ import {
   Wifi,
   WifiOff,
   Clock,
+  Printer,
+  Search,
 } from 'lucide-react';
 import { KitchenOrderQueue, type KitchenTextScale } from '@/components/kitchen/kitchen-order-queue';
 import { KitchenCommandHeader } from '@/components/kitchen/kitchen-command-header';
@@ -69,11 +71,22 @@ interface PrepBoardItem {
   orders: PrepBoardOrder[];
 }
 
+interface StockMenuItem {
+  id: string;
+  name: string;
+  daily_limit: number | null;
+  daily_sold: number | null;
+  prep_time_minutes: number | null;
+  is_available: boolean;
+  is_sold_out: boolean;
+}
+
 interface OverviewPayload {
   load: KitchenLoad;
   metrics: ServiceMetrics;
   prepPlan: PrepPlanItem[];
   prepBoard: PrepBoardItem[];
+  stockItems?: StockMenuItem[];
   service: { isPaused: boolean; isActive: boolean };
   tickets: KitchenTicket[];
   storefrontId: string;
@@ -242,11 +255,14 @@ export default function KitchenPage() {
   const [pausing, setPausing] = useState(false);
   const [prepped, setPrepped] = useState<Set<string>>(new Set());
   const [tabletMode, setTabletMode] = useState(false);
-  const [tabletTab, setTabletTab] = useState<'orders' | 'board' | 'prep' | 'controls'>('orders');
+  const [tabletTab, setTabletTab] = useState<'orders' | 'board' | 'prep' | 'stock' | 'controls'>('orders');
   const [wakeLockActive, setWakeLockActive] = useState(false);
   const [textScale, setTextScale] = useState<KitchenTextScale>('normal');
   const [clockStr, setClockStr] = useState('');
   const [deviceStatus, setDeviceStatus] = useState<TabletDeviceStatus>({ isOnline: true });
+  const [stockSearch, setStockSearch] = useState('');
+  const [togglingStockId, setTogglingStockId] = useState<string | null>(null);
+  const [printerStatus, setPrinterStatus] = useState<string | null>(null);
   const wakeLockRef = useRef<{ release: () => Promise<void> } | null>(null);
 
   useEffect(() => {
@@ -287,8 +303,16 @@ export default function KitchenPage() {
     const pollDevice = () => {
       try {
         const bridge = (
-          window as unknown as { RideNDineAndroid?: { getDeviceStatus?: () => string } }
+          window as unknown as {
+            RideNDineAndroid?: {
+              getDeviceStatus?: () => string;
+              getPrinterStatus?: () => string;
+            };
+          }
         ).RideNDineAndroid;
+        if (bridge?.getPrinterStatus) {
+          setPrinterStatus(bridge.getPrinterStatus());
+        }
         if (bridge?.getDeviceStatus) {
           const parsed = JSON.parse(bridge.getDeviceStatus()) as TabletDeviceStatus;
           setDeviceStatus(parsed);
@@ -441,6 +465,38 @@ export default function KitchenPage() {
     });
   };
 
+  const toggleItemSoldOut = async (item: StockMenuItem) => {
+    if (togglingStockId) return;
+    const nextSoldOut = !item.is_sold_out;
+    setTogglingStockId(item.id);
+    setData((prev) =>
+      prev
+        ? {
+            ...prev,
+            stockItems: (prev.stockItems ?? []).map((m) =>
+              m.id === item.id ? { ...m, is_sold_out: nextSoldOut } : m
+            ),
+          }
+        : prev
+    );
+    try {
+      const res = await fetch(`/api/menu/${item.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ is_sold_out: nextSoldOut }),
+      });
+      if (!res.ok) {
+        await fetchData();
+      } else {
+        await fetchData();
+      }
+    } catch {
+      await fetchData();
+    } finally {
+      setTogglingStockId(null);
+    }
+  };
+
   if (loading && !data) return <PageSkeleton />;
 
   if (!data) {
@@ -451,11 +507,35 @@ export default function KitchenPage() {
     );
   }
 
-  const { load, metrics, prepPlan, prepBoard, service, tickets, storefrontId } = data;
+  const { load, metrics, prepPlan, prepBoard, stockItems = [], service, tickets, storefrontId } = data;
   const isSlammed = load.level === 'slammed';
+  const isLowBattery =
+    typeof deviceStatus.batteryPct === 'number' &&
+    deviceStatus.batteryPct >= 0 &&
+    deviceStatus.batteryPct <= 20 &&
+    !deviceStatus.isCharging;
+  const filteredStockItems = stockSearch.trim()
+    ? stockItems.filter((item) =>
+        item.name.toLowerCase().includes(stockSearch.trim().toLowerCase())
+      )
+    : stockItems;
+  const soldOutCount = stockItems.filter((i) => i.is_sold_out || !i.is_available).length;
 
   const alertsBlock = (
     <>
+      {/* Low-battery warning for kitchen tablet */}
+      {isLowBattery && (
+        <div
+          role="alert"
+          className="flex items-center gap-3 rounded-xl border-2 border-danger bg-dangerSoft px-4 py-3 text-danger"
+        >
+          <Battery className="h-5 w-5 flex-shrink-0" />
+          <p className="text-sm sm:text-base font-extrabold">
+            Kitchen Tablet Battery Low ({deviceStatus.batteryPct}%) — Plug in charger now!
+          </p>
+        </div>
+      )}
+
       {/* Stale-data warning (re-fetch failed but prior data still shown) */}
       {error && (
         <div className="flex items-center gap-2 rounded-xl bg-warningSoft px-4 py-3 text-sm sm:text-base font-medium text-warning">
@@ -669,9 +749,124 @@ export default function KitchenPage() {
               </div>
             )}
 
+            {tabletTab === 'stock' && (
+              <div className="rounded-xl border border-divider bg-white p-4 shadow-sm sm:rounded-2xl">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-lg font-bold text-text">Quick 86 / Sold Out</h2>
+                    <p className="text-sm text-textMuted">
+                      Tap any dish to mark it sold out or back in stock immediately.
+                    </p>
+                  </div>
+                  <Link
+                    href="/dashboard/menu"
+                    className="inline-flex min-h-[40px] items-center rounded-lg border border-border px-3 py-1.5 text-xs font-bold text-text hover:bg-surfaceMuted"
+                  >
+                    Full Menu Editor →
+                  </Link>
+                </div>
+
+                <div className="relative mb-3">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-textMuted" />
+                  <input
+                    type="search"
+                    value={stockSearch}
+                    onChange={(e) => setStockSearch(e.target.value)}
+                    placeholder="Search dish to 86..."
+                    className="min-h-[44px] w-full rounded-xl border border-borderStrong bg-surface pl-10 pr-4 text-base text-text focus-visible:outline-none focus-visible:shadow-focus"
+                  />
+                </div>
+
+                {filteredStockItems.length === 0 ? (
+                  <p className="py-10 text-center text-base text-textMuted">No menu items found.</p>
+                ) : (
+                  <div className="grid gap-2.5 sm:grid-cols-2">
+                    {filteredStockItems.map((item) => {
+                      const is86 = item.is_sold_out || !item.is_available;
+                      return (
+                        <div
+                          key={item.id}
+                          className={`flex items-center justify-between gap-3 rounded-xl border p-3.5 transition-colors ${
+                            is86
+                              ? 'border-danger/30 bg-dangerSoft/50'
+                              : 'border-divider bg-white'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <p className={`truncate text-base font-bold ${is86 ? 'line-through text-textMuted' : 'text-text'}`}>
+                              {item.name}
+                            </p>
+                            <p className="text-xs text-textMuted tabular-nums">
+                              Sold today: {item.daily_sold ?? 0}
+                              {item.daily_limit != null ? ` / ${item.daily_limit}` : ''}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={togglingStockId === item.id}
+                            onClick={() => void toggleItemSoldOut(item)}
+                            className={`min-h-[46px] min-w-[104px] shrink-0 rounded-xl px-3.5 py-2 text-sm font-extrabold transition-colors disabled:opacity-50 ${
+                              is86
+                                ? 'bg-danger text-white hover:bg-danger/90'
+                                : 'bg-success text-white hover:bg-success/90'
+                            }`}
+                          >
+                            {togglingStockId === item.id ? '...' : is86 ? "86'D" : 'IN STOCK'}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
             {tabletTab === 'controls' && (
               <div className="space-y-4">
                 <ServiceControls />
+                {printerStatus !== null && (
+                  <div className="rounded-xl border border-divider bg-white p-4 shadow-sm">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-3">
+                        <Printer className="h-6 w-6 text-primary" />
+                        <div>
+                          <h2 className="text-base font-bold text-text">Bluetooth 80mm Thermal Printer</h2>
+                          <p className="text-sm text-textMuted">{printerStatus}</p>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const bridge = (
+                              window as unknown as {
+                                RideNDineAndroid?: { selectBluetoothPrinter?: () => void };
+                              }
+                            ).RideNDineAndroid;
+                            bridge?.selectBluetoothPrinter?.();
+                          }}
+                          className="min-h-[44px] rounded-lg bg-primary px-4 py-2 text-sm font-bold text-white hover:bg-primaryHover"
+                        >
+                          Select Printer
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const bridge = (
+                              window as unknown as {
+                                RideNDineAndroid?: { testPrintEscPos?: () => void };
+                              }
+                            ).RideNDineAndroid;
+                            bridge?.testPrintEscPos?.();
+                          }}
+                          className="min-h-[44px] rounded-lg border border-border px-4 py-2 text-sm font-bold text-text hover:bg-surfaceMuted"
+                        >
+                          Test Print
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
                 <KitchenCommandHeader metrics={metrics} load={load} />
               </div>
             )}
@@ -722,6 +917,18 @@ export default function KitchenPage() {
             </button>
             <button
               type="button"
+              onClick={() => setTabletTab('stock')}
+              className={`flex min-h-[46px] items-center justify-center gap-1.5 rounded-xl px-2 py-1.5 text-xs font-bold transition-colors sm:text-sm ${
+                tabletTab === 'stock'
+                  ? 'bg-primary text-white shadow-sm'
+                  : 'text-textMuted hover:bg-surfaceMuted hover:text-text'
+              }`}
+            >
+              <UtensilsCrossed className="h-4 w-4 shrink-0" />
+              <span className="truncate">86{soldOutCount > 0 ? ` (${soldOutCount})` : ' / Stock'}</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setTabletTab('controls')}
               className={`flex min-h-[46px] items-center justify-center gap-1.5 rounded-xl px-2 py-1.5 text-xs font-bold transition-colors sm:text-sm ${
                 tabletTab === 'controls'
@@ -732,13 +939,6 @@ export default function KitchenPage() {
               <SlidersHorizontal className="h-4 w-4 shrink-0" />
               <span className="truncate">Service</span>
             </button>
-            <Link
-              href="/dashboard/menu"
-              className="flex min-h-[46px] items-center justify-center gap-1.5 rounded-xl px-2 py-1.5 text-xs font-bold text-textMuted transition-colors hover:bg-surfaceMuted hover:text-text sm:text-sm"
-            >
-              <UtensilsCrossed className="h-4 w-4 shrink-0" />
-              <span className="truncate">Menu / 86</span>
-            </Link>
             <Link
               href="/dashboard/orders"
               className="flex min-h-[46px] items-center justify-center gap-1.5 rounded-xl px-2 py-1.5 text-xs font-bold text-textMuted transition-colors hover:bg-surfaceMuted hover:text-text sm:text-sm"

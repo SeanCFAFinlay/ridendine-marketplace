@@ -39,7 +39,7 @@ export async function GET(
     const { data: order, error } = await adminClient
       .from('orders')
       .select(
-        'id, order_number, status, created_at, special_instructions, customer_id, estimated_ready_at, estimated_prep_minutes, prep_started_at, order_items ( quantity, special_instructions, menu_item:menu_items ( id, name ) )'
+        'id, order_number, status, created_at, special_instructions, customer_id, estimated_ready_at, estimated_prep_minutes, prep_started_at, order_items ( quantity, special_instructions, menu_item:menu_items ( id, name ) ), delivery:deliveries ( status, driver:drivers ( first_name, last_name, phone ) )'
       )
       .eq('id', id)
       // Scope to the chef's own storefront — this is the ownership check.

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { BellRing, Printer, Volume2, VolumeX } from 'lucide-react';
+import { BellRing, Clock, Printer, Truck, Volume2, VolumeX } from 'lucide-react';
 import { Badge, Button, LiveIndicator } from '@ridendine/ui';
 import type { LiveIndicatorStatus } from '@ridendine/ui';
 import { KITCHEN_NEXT_TRANSITION, KITCHEN_REJECT_TRANSITION } from '@ridendine/utils';
@@ -186,10 +186,48 @@ const COLUMNS: { key: ColumnKey; label: string; statuses: string[]; accent: stri
 ];
 
 // ---------------------------------------------------------------------------
-// 80mm Thermal Receipt Printing Helper
+// 80mm Thermal Receipt Printing Helper (Native Bluetooth ESC/POS + Print Fallback)
 // ---------------------------------------------------------------------------
 
+function buildEscPosPlainText(ticket: KitchenTicket): string {
+  const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const lines: string[] = [
+    `ORDER #${ticket.orderNumber || ticket.id.slice(-6).toUpperCase()}`,
+    `${timeStr} | KITCHEN TICKET`,
+    '--------------------------------',
+    `Customer: ${ticket.customerName || 'Diner'}`,
+    '--------------------------------',
+  ];
+  for (const item of ticket.items) {
+    lines.push(`${item.quantity}x ${item.name}`);
+    if (item.specialInstructions) {
+      lines.push(`   NOTE: ${item.specialInstructions}`);
+    }
+  }
+  if (ticket.specialInstructions) {
+    lines.push('--------------------------------');
+    lines.push(`ORDER NOTE: ${ticket.specialInstructions}`);
+  }
+  lines.push('--------------------------------');
+  lines.push('*** RIDENDINE KITCHEN ***');
+  return lines.join('\n');
+}
+
 function printThermalTicket(ticket: KitchenTicket) {
+  // Prefer zero-tap Bluetooth 80mm ESC/POS thermal printer when paired on Android tablet
+  try {
+    const bridge = (
+      window as unknown as {
+        RideNDineAndroid?: { printEscPosTicket?: (text: string) => boolean };
+      }
+    )?.RideNDineAndroid;
+    if (bridge?.printEscPosTicket && bridge.printEscPosTicket(buildEscPosPlainText(ticket))) {
+      return;
+    }
+  } catch {
+    // Fall back to system/browser print
+  }
+
   const printWindow = window.open('', '_blank', 'width=380,height=600');
   if (!printWindow) {
     window.print();
@@ -265,6 +303,26 @@ function formatPlacedTime(iso: string): string {
   }
 }
 
+const PREP_TIME_PRESETS = [15, 20, 30, 45] as const;
+
+function formatDeliveryStatus(status: string | null | undefined): string {
+  switch (status) {
+    case 'assigned':
+    case 'accepted':
+      return 'Driver assigned';
+    case 'en_route_to_pickup':
+    case 'arriving_pickup':
+      return 'Driver heading to kitchen';
+    case 'arrived_at_pickup':
+      return 'Driver at pickup!';
+    case 'picked_up':
+    case 'in_transit':
+      return 'Picked up by driver';
+    default:
+      return status ? status.replace(/_/g, ' ') : 'Assigning driver...';
+  }
+}
+
 export type KitchenTextScale = 'normal' | 'large';
 
 interface TicketCardProps {
@@ -272,12 +330,27 @@ interface TicketCardProps {
   accent: string;
   isInFlight: boolean;
   textScale: KitchenTextScale;
-  onAction: (ticket: KitchenTicket, action: string, nextStatus: string) => void;
+  onAction: (
+    ticket: KitchenTicket,
+    action: string,
+    nextStatus: string,
+    extra?: Record<string, unknown>
+  ) => void;
+  onDelayPrep: (ticket: KitchenTicket, addMinutes: number) => void;
 }
 
-function TicketCard({ ticket, accent, isInFlight, textScale, onAction }: TicketCardProps) {
+function TicketCard({
+  ticket,
+  accent,
+  isInFlight,
+  textScale,
+  onAction,
+  onDelayPrep,
+}: TicketCardProps) {
   const nextTransition = (KITCHEN_NEXT_TRANSITION as Record<string, KitchenTransition | undefined>)[ticket.status];
   const isLarge = textScale === 'large';
+  const [selectedPrepMin, setSelectedPrepMin] = useState<number | null>(null);
+  const activePrepChoice = selectedPrepMin ?? ticket.estimatedPrepMinutes ?? 20;
 
   return (
     <div
@@ -359,17 +432,79 @@ function TicketCard({ ticket, accent, isInFlight, textScale, onAction }: TicketC
         </p>
       )}
 
+      {/* Driver arrival / pickup status strip for ready & preparing orders */}
+      {(ticket.status === 'ready_for_pickup' || ticket.driverName || ticket.deliveryStatus) && (
+        <div
+          className={`flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-sm font-semibold ${
+            ticket.deliveryStatus === 'arrived_at_pickup'
+              ? 'border-success bg-successSoft text-success'
+              : 'border-info/30 bg-infoSoft text-info'
+          }`}
+        >
+          <Truck className="h-4 w-4 shrink-0" />
+          <span className="min-w-0 flex-1 break-words">
+            {ticket.driverName
+              ? `${ticket.driverName} — ${formatDeliveryStatus(ticket.deliveryStatus)}`
+              : formatDeliveryStatus(ticket.deliveryStatus)}
+          </span>
+        </div>
+      )}
+
+      {/* 1-tap Prep Time Picker on pending orders before Accept */}
+      {ticket.status === 'pending' && (
+        <div className="flex flex-wrap items-center gap-1.5 rounded-lg bg-surfaceMuted p-2">
+          <span className="inline-flex items-center gap-1 px-1 text-xs font-semibold text-textMuted">
+            <Clock className="h-3.5 w-3.5" />
+            Prep:
+          </span>
+          {PREP_TIME_PRESETS.map((mins) => (
+            <button
+              key={mins}
+              type="button"
+              onClick={() => setSelectedPrepMin(mins)}
+              className={`min-h-[36px] rounded-md px-2.5 py-1 text-xs font-bold tabular-nums transition-colors ${
+                activePrepChoice === mins
+                  ? 'bg-primary text-white shadow-xs'
+                  : 'bg-white border border-border text-text hover:border-primary'
+              }`}
+            >
+              {mins}m
+            </button>
+          ))}
+        </div>
+      )}
+
       {/* Actions — 48px+ kitchen touch targets */}
       <div className="flex flex-wrap items-stretch gap-2 pt-1">
         {nextTransition && (
           <Button
             size="md"
             className={`min-h-[48px] flex-1 font-bold ${isLarge ? 'text-lg' : 'text-base'}`}
-            onClick={() => onAction(ticket, nextTransition.action, nextTransition.nextStatus)}
+            onClick={() =>
+              onAction(
+                ticket,
+                nextTransition.action,
+                nextTransition.nextStatus,
+                nextTransition.action === 'accept' && selectedPrepMin != null
+                  ? { estimatedPrepMinutes: selectedPrepMin }
+                  : undefined
+              )
+            }
             disabled={isInFlight}
           >
             {isInFlight ? '...' : nextTransition.buttonLabel}
           </Button>
+        )}
+        {(ticket.status === 'accepted' || ticket.status === 'preparing') && (
+          <button
+            type="button"
+            onClick={() => onDelayPrep(ticket, 10)}
+            disabled={isInFlight}
+            title="Add 10 minutes to prep time"
+            className="inline-flex min-h-[48px] shrink-0 items-center justify-center rounded-lg border border-warning/40 bg-warningSoft px-3 text-sm font-extrabold text-warning hover:bg-warning/20 disabled:opacity-50 transition-colors"
+          >
+            +10m
+          </button>
         )}
         <Button
           size="md"
@@ -386,7 +521,11 @@ function TicketCard({ ticket, accent, isInFlight, textScale, onAction }: TicketC
             size="md"
             variant="ghost"
             className="min-h-[48px] shrink-0 border border-danger/30 px-4 text-sm font-semibold text-danger hover:bg-dangerSoft"
-            onClick={() => onAction(ticket, KITCHEN_REJECT_TRANSITION.action, KITCHEN_REJECT_TRANSITION.nextStatus)}
+            onClick={() =>
+              onAction(ticket, KITCHEN_REJECT_TRANSITION.action, KITCHEN_REJECT_TRANSITION.nextStatus, {
+                reason: 'too_busy',
+              })
+            }
             disabled={isInFlight}
           >
             Reject
@@ -406,10 +545,16 @@ interface KDSColumnProps {
   tickets: KitchenTicket[];
   inFlightIds: React.RefObject<Set<string>>;
   textScale: KitchenTextScale;
-  onAction: (ticket: KitchenTicket, action: string, nextStatus: string) => void;
+  onAction: (
+    ticket: KitchenTicket,
+    action: string,
+    nextStatus: string,
+    extra?: Record<string, unknown>
+  ) => void;
+  onDelayPrep: (ticket: KitchenTicket, addMinutes: number) => void;
 }
 
-function KDSColumn({ col, tickets, inFlightIds, textScale, onAction }: KDSColumnProps) {
+function KDSColumn({ col, tickets, inFlightIds, textScale, onAction, onDelayPrep }: KDSColumnProps) {
   const colTickets = tickets.filter((t) => col.statuses.includes(t.status));
 
   return (
@@ -435,6 +580,7 @@ function KDSColumn({ col, tickets, inFlightIds, textScale, onAction }: KDSColumn
               isInFlight={inFlightIds.current?.has(ticket.id) ?? false}
               textScale={textScale}
               onAction={onAction}
+              onDelayPrep={onDelayPrep}
             />
           ))
         )}
@@ -557,6 +703,19 @@ export function KitchenOrderQueue({
         notifiedIds.current.add(order.id);
         setAlarmMuted(false);
         playNewOrderChime();
+        try {
+          const bridge = (
+            window as unknown as {
+              RideNDineAndroid?: { showNewOrderNotification?: (orderNum: string, summary: string) => void };
+            }
+          )?.RideNDineAndroid;
+          bridge?.showNewOrderNotification?.(
+            order.order_number ?? order.id.slice(-6).toUpperCase(),
+            'New RideNDine order waiting — tap to accept'
+          );
+        } catch {
+          // ignore native bridge error
+        }
         setNewCount((c) => c + 1);
       }
       // Always (re)hydrate — covers both the initial INSERT and any duplicate
@@ -581,17 +740,34 @@ export function KitchenOrderQueue({
   });
 
   const handleAction = useCallback(
-    async (ticket: KitchenTicket, action: string, nextStatus: string) => {
+    async (
+      ticket: KitchenTicket,
+      action: string,
+      nextStatus: string,
+      extra?: Record<string, unknown>
+    ) => {
       if (inFlightIds.current.has(ticket.id)) return;
       inFlightIds.current.add(ticket.id);
       setQueue((prev) =>
-        sortTickets(prev.map((t) => (t.id === ticket.id ? { ...t, status: nextStatus } : t)))
+        sortTickets(
+          prev.map((t) =>
+            t.id === ticket.id
+              ? {
+                  ...t,
+                  status: nextStatus,
+                  ...(typeof extra?.estimatedPrepMinutes === 'number'
+                    ? { estimatedPrepMinutes: extra.estimatedPrepMinutes }
+                    : {}),
+                }
+              : t
+          )
+        )
       );
       try {
         const res = await fetch(`/api/orders/${ticket.id}`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action, status: nextStatus }),
+          body: JSON.stringify({ action, status: nextStatus, ...(extra ?? {}) }),
         });
         if (!res.ok) {
           setQueue((prev) =>
@@ -621,6 +797,47 @@ export function KitchenOrderQueue({
     },
     []
   );
+
+  const handleDelayPrep = useCallback(async (ticket: KitchenTicket, addMinutes: number) => {
+    if (inFlightIds.current.has(ticket.id)) return;
+    const nextMinutes = (ticket.estimatedPrepMinutes ?? 20) + addMinutes;
+    const nextReadyIso = ticket.estimatedReadyAt
+      ? new Date(new Date(ticket.estimatedReadyAt).getTime() + addMinutes * 60_000).toISOString()
+      : null;
+
+    inFlightIds.current.add(ticket.id);
+    setQueue((prev) =>
+      sortTickets(
+        prev.map((t) =>
+          t.id === ticket.id
+            ? { ...t, estimatedPrepMinutes: nextMinutes, estimatedReadyAt: nextReadyIso }
+            : t
+        )
+      )
+    );
+    try {
+      const res = await fetch(`/api/orders/${ticket.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'update_prep_time', estimatedPrepMinutes: nextMinutes }),
+      });
+      if (!res.ok) {
+        setQueue((prev) =>
+          sortTickets(prev.map((t) => (t.id === ticket.id ? ticket : t)))
+        );
+        setActionError(`Failed to add +${addMinutes}m prep time`);
+      } else {
+        setActionError(null);
+      }
+    } catch {
+      setQueue((prev) =>
+        sortTickets(prev.map((t) => (t.id === ticket.id ? ticket : t)))
+      );
+      setActionError('Network error updating prep time');
+    } finally {
+      inFlightIds.current.delete(ticket.id);
+    }
+  }, []);
 
   const [mobileColumn, setMobileColumn] = useState<'all' | ColumnKey>('all');
   const totalActive = queue.length;
@@ -780,6 +997,7 @@ export function KitchenOrderQueue({
                   inFlightIds={inFlightIds}
                   textScale={textScale}
                   onAction={handleAction}
+                  onDelayPrep={handleDelayPrep}
                 />
               </div>
             );
