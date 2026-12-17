@@ -354,23 +354,25 @@ function TicketCard({
 
   return (
     <div
-      className={`min-w-0 rounded-xl bg-white shadow-sm border border-border border-l-4 ${accent} flex flex-col gap-3.5 p-4 sm:p-5`}
+      className={`min-w-0 rounded-xl bg-white shadow-sm border border-border border-l-4 ${accent} flex flex-col ${
+        isLarge ? 'gap-3 p-4' : 'gap-2.5 p-3'
+      }`}
     >
       {/* Order number + countdown */}
-      <div className="flex flex-wrap items-start justify-between gap-2">
+      <div className="flex flex-wrap items-start justify-between gap-1.5">
         <div className="min-w-0">
           <span
             className={`block font-extrabold tracking-tight text-text leading-tight tabular-nums break-words ${
-              isLarge ? 'text-2xl sm:text-3xl' : 'text-xl sm:text-2xl'
+              isLarge ? 'text-2xl sm:text-3xl' : 'text-lg sm:text-xl'
             }`}
           >
             #{ticket.orderNumber}
           </span>
-          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+          <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
             {ticket.customerName && (
               <p
                 className={`truncate font-medium text-textMuted ${
-                  isLarge ? 'text-base sm:text-lg' : 'text-sm sm:text-base'
+                  isLarge ? 'text-base sm:text-lg' : 'text-xs sm:text-sm'
                 }`}
               >
                 {ticket.customerName}
@@ -394,13 +396,13 @@ function TicketCard({
 
       {/* Items */}
       {ticket.items.length > 0 && (
-        <ul className="space-y-2 border-t border-divider pt-3">
+        <ul className="space-y-1.5 border-t border-divider pt-2">
           {ticket.items.map((item, idx) => (
             <li key={idx} className="min-w-0">
-              <div className={`flex items-start gap-2.5 leading-snug ${isLarge ? 'text-lg sm:text-xl' : 'text-base'}`}>
+              <div className={`flex items-start gap-2 leading-snug ${isLarge ? 'text-lg sm:text-xl' : 'text-sm sm:text-base'}`}>
                 <span
-                  className={`inline-flex shrink-0 items-center justify-center rounded-md bg-primarySoft px-2 py-0.5 font-extrabold text-primary tabular-nums ${
-                    isLarge ? 'min-w-[2.75rem] text-lg' : 'min-w-[2.25rem] text-sm sm:text-base'
+                  className={`inline-flex shrink-0 items-center justify-center rounded-md bg-primarySoft px-1.5 py-0.5 font-extrabold text-primary tabular-nums ${
+                    isLarge ? 'min-w-[2.5rem] text-base' : 'min-w-[2rem] text-xs sm:text-sm'
                   }`}
                 >
                   {item.quantity}x
@@ -409,8 +411,8 @@ function TicketCard({
               </div>
               {item.specialInstructions && (
                 <p
-                  className={`mt-1 ml-11 rounded-md bg-warningSoft/80 px-2.5 py-1 font-semibold text-warning break-words ${
-                    isLarge ? 'text-base' : 'text-sm'
+                  className={`mt-1 ml-9 rounded-md bg-warningSoft/80 px-2 py-0.5 font-semibold text-warning break-words ${
+                    isLarge ? 'text-base' : 'text-xs sm:text-sm'
                   }`}
                 >
                   ({item.specialInstructions})
@@ -424,8 +426,8 @@ function TicketCard({
       {/* Special instructions */}
       {ticket.specialInstructions && (
         <p
-          className={`rounded-lg border-2 border-warning/40 bg-warningSoft px-3.5 py-2.5 font-semibold text-warning break-words ${
-            isLarge ? 'text-base sm:text-lg' : 'text-sm sm:text-base'
+          className={`rounded-lg border-2 border-warning/40 bg-warningSoft px-3 py-2 font-semibold text-warning break-words ${
+            isLarge ? 'text-base sm:text-lg' : 'text-xs sm:text-sm'
           }`}
         >
           Note: {ticket.specialInstructions}
@@ -435,7 +437,7 @@ function TicketCard({
       {/* Driver arrival / pickup status strip for ready & preparing orders */}
       {(ticket.status === 'ready_for_pickup' || ticket.driverName || ticket.deliveryStatus) && (
         <div
-          className={`flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-sm font-semibold ${
+          className={`flex flex-wrap items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs sm:text-sm font-semibold ${
             ticket.deliveryStatus === 'arrived_at_pickup'
               ? 'border-success bg-successSoft text-success'
               : 'border-info/30 bg-infoSoft text-info'
@@ -452,7 +454,7 @@ function TicketCard({
 
       {/* 1-tap Prep Time Picker on pending orders before Accept */}
       {ticket.status === 'pending' && (
-        <div className="flex flex-wrap items-center gap-1.5 rounded-lg bg-surfaceMuted p-2">
+        <div className="flex flex-wrap items-center gap-1 rounded-lg bg-surfaceMuted p-1.5">
           <span className="inline-flex items-center gap-1 px-1 text-xs font-semibold text-textMuted">
             <Clock className="h-3.5 w-3.5" />
             Prep:
@@ -462,7 +464,7 @@ function TicketCard({
               key={mins}
               type="button"
               onClick={() => setSelectedPrepMin(mins)}
-              className={`min-h-[36px] rounded-md px-2.5 py-1 text-xs font-bold tabular-nums transition-colors ${
+              className={`min-h-[32px] rounded-md px-2 py-0.5 text-xs font-bold tabular-nums transition-colors ${
                 activePrepChoice === mins
                   ? 'bg-primary text-white shadow-xs'
                   : 'bg-white border border-border text-text hover:border-primary'
@@ -474,12 +476,12 @@ function TicketCard({
         </div>
       )}
 
-      {/* Actions — 48px+ kitchen touch targets */}
-      <div className="flex flex-wrap items-stretch gap-2 pt-1">
+      {/* Actions — 44px+ kitchen touch targets */}
+      <div className="flex flex-wrap items-stretch gap-1.5 pt-0.5">
         {nextTransition && (
           <Button
             size="md"
-            className={`min-h-[48px] flex-1 font-bold ${isLarge ? 'text-lg' : 'text-base'}`}
+            className={`min-h-[44px] flex-1 font-bold ${isLarge ? 'text-lg' : 'text-sm sm:text-base'}`}
             onClick={() =>
               onAction(
                 ticket,
@@ -501,7 +503,7 @@ function TicketCard({
             onClick={() => onDelayPrep(ticket, 10)}
             disabled={isInFlight}
             title="Add 10 minutes to prep time"
-            className="inline-flex min-h-[48px] shrink-0 items-center justify-center rounded-lg border border-warning/40 bg-warningSoft px-3 text-sm font-extrabold text-warning hover:bg-warning/20 disabled:opacity-50 transition-colors"
+            className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-lg border border-warning/40 bg-warningSoft px-2.5 text-xs sm:text-sm font-extrabold text-warning hover:bg-warning/20 disabled:opacity-50 transition-colors"
           >
             +10m
           </button>
@@ -512,15 +514,15 @@ function TicketCard({
           onClick={() => printThermalTicket(ticket)}
           title="Print 80mm Kitchen Thermal Ticket"
           aria-label="Print 80mm Kitchen Thermal Ticket"
-          className="min-h-[48px] min-w-[48px] shrink-0 border border-border px-3 text-textMuted hover:bg-surfaceMuted hover:text-text"
+          className="min-h-[44px] min-w-[44px] shrink-0 border border-border px-2.5 text-textMuted hover:bg-surfaceMuted hover:text-text"
         >
-          <Printer className="h-5 w-5" />
+          <Printer className="h-4 w-4 sm:h-5 sm:w-5" />
         </Button>
         {ticket.status === 'pending' && (
           <Button
             size="md"
             variant="ghost"
-            className="min-h-[48px] shrink-0 border border-danger/30 px-4 text-sm font-semibold text-danger hover:bg-dangerSoft"
+            className="min-h-[44px] shrink-0 border border-danger/30 px-3 text-xs sm:text-sm font-semibold text-danger hover:bg-dangerSoft"
             onClick={() =>
               onAction(ticket, KITCHEN_REJECT_TRANSITION.action, KITCHEN_REJECT_TRANSITION.nextStatus, {
                 reason: 'too_busy',
@@ -554,23 +556,35 @@ interface KDSColumnProps {
   onDelayPrep: (ticket: KitchenTicket, addMinutes: number) => void;
 }
 
-function KDSColumn({ col, tickets, inFlightIds, textScale, onAction, onDelayPrep }: KDSColumnProps) {
+function KDSColumn({
+  col,
+  tickets,
+  inFlightIds,
+  textScale,
+  fillHeight = false,
+  onAction,
+  onDelayPrep,
+}: KDSColumnProps & { fillHeight?: boolean }) {
   const colTickets = tickets.filter((t) => col.statuses.includes(t.status));
 
   return (
-    <div className="flex min-w-0 flex-col min-h-0">
+    <div className={`flex min-w-0 flex-col min-h-0 ${fillHeight ? 'h-full' : ''}`}>
       {/* Column header */}
-      <div className={`rounded-t-xl px-4 py-3 flex items-center justify-between gap-2 ${col.headerBg}`}>
-        <span className="font-bold text-base text-text">{col.label}</span>
-        <span className={`flex h-7 min-w-[1.75rem] items-center justify-center rounded-full px-2 text-sm font-extrabold tabular-nums ${col.countBg}`}>
+      <div className={`shrink-0 rounded-t-xl px-3.5 py-2 flex items-center justify-between gap-2 ${col.headerBg}`}>
+        <span className="font-bold text-sm sm:text-base text-text">{col.label}</span>
+        <span className={`flex h-6 min-w-[1.5rem] items-center justify-center rounded-full px-2 text-xs sm:text-sm font-extrabold tabular-nums ${col.countBg}`}>
           {colTickets.length}
         </span>
       </div>
 
-      {/* Ticket list */}
-      <div className="flex-1 rounded-b-xl border border-t-0 border-divider bg-surfaceMuted p-3.5 space-y-3.5">
+      {/* Ticket list — scrolls independently in full-screen tablet KDS mode */}
+      <div
+        className={`flex-1 rounded-b-xl border border-t-0 border-divider bg-surfaceMuted p-2.5 space-y-2.5 ${
+          fillHeight ? 'overflow-y-auto' : ''
+        }`}
+      >
         {colTickets.length === 0 ? (
-          <p className="py-10 text-center text-base font-medium text-textSubtle">No orders</p>
+          <p className="py-10 text-center text-sm font-medium text-textSubtle">No orders</p>
         ) : (
           colTickets.map((ticket) => (
             <TicketCard
@@ -853,23 +867,25 @@ export function KitchenOrderQueue({
   }, [pendingCount, alarmMuted]);
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className={`flex flex-col ${fullWidth ? 'h-full min-h-0 gap-2' : 'gap-4'}`}>
       {/* Repeating unaccepted order alarm banner */}
       {pendingCount > 0 && (
         <div
           role="alert"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border-2 border-primary bg-primarySoft px-4 py-3 shadow-sm"
+          className={`flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-xl border-2 border-primary bg-primarySoft shadow-sm ${
+            fullWidth ? 'px-3 py-1.5' : 'px-4 py-3'
+          }`}
         >
-          <div className="flex items-center gap-2.5">
-            <BellRing className="h-5 w-5 shrink-0 animate-bounce text-primary" />
-            <span className="text-base font-extrabold text-primary">
+          <div className="flex items-center gap-2">
+            <BellRing className="h-4 w-4 sm:h-5 sm:w-5 shrink-0 animate-bounce text-primary" />
+            <span className="text-sm sm:text-base font-extrabold text-primary">
               {pendingCount} New Order{pendingCount === 1 ? '' : 's'} Waiting — Tap Accept
             </span>
           </div>
           <button
             type="button"
             onClick={() => setAlarmMuted((m) => !m)}
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-primary/30 bg-white px-3.5 py-1.5 text-sm font-bold text-primary hover:bg-primarySoft transition-colors"
+            className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-primary/30 bg-white px-3 py-1 text-xs sm:text-sm font-bold text-primary hover:bg-primarySoft transition-colors"
           >
             {alarmMuted ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
             <span>{alarmMuted ? 'Unmute Alarm' : 'Mute Alarm'}</span>
@@ -879,43 +895,51 @@ export function KitchenOrderQueue({
 
       {/* Action error banner */}
       {actionError && (
-        <div className="flex items-center justify-between gap-2 rounded-lg bg-dangerSoft px-4 py-2 text-sm text-danger">
+        <div className="flex shrink-0 items-center justify-between gap-2 rounded-lg bg-dangerSoft px-4 py-2 text-sm text-danger">
           <span>{actionError}</span>
           <button onClick={() => setActionError(null)} className="ml-2 font-bold">x</button>
         </div>
       )}
 
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <h2 className="text-xl font-bold text-text">Live Orders</h2>
+      {/* Header — compact single-line toolbar in Tablet KDS Mode */}
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className={fullWidth ? 'text-base font-bold text-text' : 'text-xl font-bold text-text'}>
+            Live Orders
+          </h2>
           {newCount > 0 && (
             <Badge
               tone="danger"
               aria-label={`${newCount} new orders since page load. Click to dismiss.`}
-              className="cursor-pointer px-3 py-1 text-sm font-bold"
+              className="cursor-pointer px-2.5 py-0.5 text-xs font-bold"
               onClick={() => setNewCount(0)}
             >
               {newCount} new
             </Badge>
           )}
           {totalActive > 0 && (
-            <span className="rounded-full bg-surfaceMuted px-2.5 py-0.5 text-sm font-semibold text-textMuted tabular-nums">
+            <span className="rounded-full bg-surfaceMuted px-2.5 py-0.5 text-xs sm:text-sm font-semibold text-textMuted tabular-nums">
               {totalActive} active
             </span>
           )}
         </div>
-        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => playNewOrderChime()}
             title="Test order chime sound"
-            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-border bg-surface px-3 py-2 text-sm font-semibold text-textMuted hover:border-primary hover:text-text transition-colors"
+            className={`inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface font-semibold text-textMuted hover:border-primary hover:text-text transition-colors ${
+              fullWidth ? 'min-h-[36px] px-2.5 py-1 text-xs' : 'min-h-[44px] px-3 py-2 text-sm'
+            }`}
           >
             <Volume2 className="h-4 w-4 text-primary" />
             <span className="hidden sm:inline">Test Sound</span>
           </button>
-          <label className="flex min-h-[44px] items-center gap-2 rounded-lg border border-border bg-surface px-3 py-2 text-sm font-medium text-textSubtle hover:border-primary cursor-pointer select-none transition-colors">
+          <label
+            className={`flex items-center gap-1.5 rounded-lg border border-border bg-surface font-medium text-textSubtle hover:border-primary cursor-pointer select-none transition-colors ${
+              fullWidth ? 'min-h-[36px] px-2.5 py-1 text-xs' : 'min-h-[44px] px-3 py-2 text-sm'
+            }`}
+          >
             <input
               type="checkbox"
               checked={autoPrint}
@@ -936,12 +960,16 @@ export function KitchenOrderQueue({
         </div>
       </div>
 
-      {/* Stage filter tabs for phones & tablets */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-1 xl:hidden">
+      {/* Stage filter tabs — only shown when columns aren't already all side-by-side */}
+      <div
+        className={`flex shrink-0 items-center gap-1.5 overflow-x-auto pb-0.5 ${
+          fullWidth ? 'min-[820px]:hidden' : 'xl:hidden'
+        }`}
+      >
         <button
           type="button"
           onClick={() => setMobileColumn('all')}
-          className={`min-h-[44px] rounded-full px-4 py-2 text-sm font-bold whitespace-nowrap transition-colors ${
+          className={`min-h-[40px] rounded-full px-3.5 py-1.5 text-xs sm:text-sm font-bold whitespace-nowrap transition-colors ${
             mobileColumn === 'all'
               ? 'bg-primary text-white shadow-sm'
               : 'bg-surface border border-border text-textMuted hover:text-text'
@@ -956,7 +984,7 @@ export function KitchenOrderQueue({
               key={col.key}
               type="button"
               onClick={() => setMobileColumn(col.key)}
-              className={`min-h-[44px] rounded-full px-4 py-2 text-sm font-bold whitespace-nowrap transition-colors ${
+              className={`min-h-[40px] rounded-full px-3.5 py-1.5 text-xs sm:text-sm font-bold whitespace-nowrap transition-colors ${
                 mobileColumn === col.key
                   ? 'bg-primary text-white shadow-sm'
                   : 'bg-surface border border-border text-textMuted hover:text-text'
@@ -968,8 +996,8 @@ export function KitchenOrderQueue({
         })}
       </div>
 
-      {/* KDS board */}
-      {queue.length === 0 ? (
+      {/* KDS board — always shows the 3 columns full-height in Tablet Mode */}
+      {queue.length === 0 && !fullWidth ? (
         <div className="rounded-xl border border-divider bg-surfaceMuted py-12 text-center sm:py-16">
           <p className="text-lg font-semibold text-textMuted">No active orders right now</p>
           <p className="mt-1.5 text-sm text-textSubtle">New orders will appear here automatically</p>
@@ -978,17 +1006,21 @@ export function KitchenOrderQueue({
         <div
           className={
             mobileColumn !== 'all'
-              ? 'grid grid-cols-1 gap-4 xl:grid-cols-3'
+              ? fullWidth
+                ? 'grid min-h-0 flex-1 grid-cols-1 gap-3 min-[820px]:grid-cols-3'
+                : 'grid grid-cols-1 gap-4 xl:grid-cols-3'
               : fullWidth
-                ? 'grid grid-cols-1 gap-3.5 md:grid-cols-2 min-[820px]:grid-cols-3 lg:grid-cols-3'
+                ? 'grid min-h-0 flex-1 grid-cols-1 gap-3 md:grid-cols-2 min-[820px]:grid-cols-3 lg:grid-cols-3'
                 : 'grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3'
           }
         >
           {COLUMNS.map((col) => {
             const isVisibleOnMobile = mobileColumn === 'all' || mobileColumn === col.key;
             const visibilityClass = isVisibleOnMobile
-              ? 'block min-w-0'
-              : 'hidden min-w-0 xl:block';
+              ? `block min-w-0 ${fullWidth ? 'min-h-0 h-full' : ''}`
+              : fullWidth
+                ? 'hidden min-w-0 min-h-0 h-full min-[820px]:block'
+                : 'hidden min-w-0 xl:block';
             return (
               <div key={col.key} className={visibilityClass}>
                 <KDSColumn
@@ -996,6 +1028,7 @@ export function KitchenOrderQueue({
                   tickets={queue}
                   inFlightIds={inFlightIds}
                   textScale={textScale}
+                  fillHeight={fullWidth}
                   onAction={handleAction}
                   onDelayPrep={handleDelayPrep}
                 />

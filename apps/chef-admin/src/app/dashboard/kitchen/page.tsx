@@ -167,18 +167,22 @@ function PrepPlanRow({
           </span>
         )}
       </td>
-      <td className="py-3 pr-3 text-right tabular-nums">
-        <span className={`text-base font-bold ${item.suggestedQty === 0 ? 'text-textMuted' : 'text-text'}`}>
-          {item.suggestedQty}
-        </span>
-        {item.available && (
-          <span className="ml-1.5 hidden text-xs text-textSubtle sm:inline">{BASIS_LABEL[item.basis]}</span>
-        )}
+      <td className="py-2.5 pr-3 text-right tabular-nums whitespace-nowrap">
+        <div className="inline-flex flex-col items-end leading-tight">
+          <span className={`text-base font-extrabold ${item.suggestedQty === 0 ? 'text-textMuted' : 'text-text'}`}>
+            {item.suggestedQty}
+          </span>
+          {item.available && (
+            <span className="text-[11px] font-medium text-textSubtle">
+              {item.basis === 'same-weekday' ? 'weekday avg' : BASIS_LABEL[item.basis]}
+            </span>
+          )}
+        </div>
       </td>
-      <td className="py-3 pr-3 text-right text-base font-medium tabular-nums text-textMuted">{item.soldToday}</td>
-      <td className="hidden py-3 pr-3 text-right text-base tabular-nums text-textMuted md:table-cell">{item.dailyLimit ?? '-'}</td>
-      <td className="hidden py-3 text-right text-base tabular-nums text-textMuted md:table-cell">
-        {item.prepTimeMinutes != null ? `${item.prepTimeMinutes}min` : '-'}
+      <td className="py-2.5 pr-3 text-right text-base font-medium tabular-nums text-textMuted whitespace-nowrap">{item.soldToday}</td>
+      <td className="hidden py-2.5 pr-3 text-right text-base tabular-nums text-textMuted whitespace-nowrap md:table-cell">{item.dailyLimit ?? '-'}</td>
+      <td className="hidden py-2.5 text-right text-base tabular-nums text-textMuted whitespace-nowrap md:table-cell">
+        {item.prepTimeMinutes != null ? `${item.prepTimeMinutes}m` : '-'}
       </td>
     </tr>
   );
@@ -261,6 +265,7 @@ export default function KitchenPage() {
   const [clockStr, setClockStr] = useState('');
   const [deviceStatus, setDeviceStatus] = useState<TabletDeviceStatus>({ isOnline: true });
   const [stockSearch, setStockSearch] = useState('');
+  const [stockFilter, setStockFilter] = useState<'all' | '86' | 'in_stock'>('all');
   const [togglingStockId, setTogglingStockId] = useState<string | null>(null);
   const [printerStatus, setPrinterStatus] = useState<string | null>(null);
   const wakeLockRef = useRef<{ release: () => Promise<void> } | null>(null);
@@ -514,12 +519,26 @@ export default function KitchenPage() {
     deviceStatus.batteryPct >= 0 &&
     deviceStatus.batteryPct <= 20 &&
     !deviceStatus.isCharging;
-  const filteredStockItems = stockSearch.trim()
-    ? stockItems.filter((item) =>
-        item.name.toLowerCase().includes(stockSearch.trim().toLowerCase())
-      )
-    : stockItems;
+  const filteredStockItems = [...stockItems]
+    .sort((a, b) => {
+      // Pin 86'd / sold-out items to the top so kitchen staff see them immediately
+      const a86 = a.is_sold_out || !a.is_available ? 0 : 1;
+      const b86 = b.is_sold_out || !b.is_available ? 0 : 1;
+      if (a86 !== b86) return a86 - b86;
+      return a.name.localeCompare(b.name);
+    })
+    .filter((item) => {
+      const is86 = item.is_sold_out || !item.is_available;
+      if (stockFilter === '86' && !is86) return false;
+      if (stockFilter === 'in_stock' && is86) return false;
+      if (stockSearch.trim()) {
+        return item.name.toLowerCase().includes(stockSearch.trim().toLowerCase());
+      }
+      return true;
+    });
   const soldOutCount = stockItems.filter((i) => i.is_sold_out || !i.is_available).length;
+  const availablePrepCount = prepPlan.filter((i) => i.available).length;
+  const completedPrepCount = prepPlan.filter((i) => i.available && prepped.has(i.id)).length;
 
   const alertsBlock = (
     <>
@@ -676,13 +695,21 @@ export default function KitchenPage() {
           </div>
         </div>
 
-        {/* Scrollable Content Area */}
-        <div className="flex-1 overflow-y-auto p-2.5 sm:p-4">
-          <div className="mx-auto flex w-full max-w-[1600px] flex-col gap-3">
+        {/* Main Content Area — Live Orders gets full-height independent-scrolling columns */}
+        <div
+          className={`flex-1 min-h-0 ${
+            tabletTab === 'orders' ? 'flex flex-col overflow-hidden p-2 sm:p-3' : 'overflow-y-auto p-2.5 sm:p-3.5'
+          }`}
+        >
+          <div
+            className={`mx-auto flex w-full max-w-[1600px] flex-col gap-2 ${
+              tabletTab === 'orders' ? 'h-full min-h-0 flex-1' : 'gap-3'
+            }`}
+          >
             {alertsBlock}
 
             {tabletTab === 'orders' && (
-              <div className="rounded-xl border border-divider bg-white p-3 shadow-sm sm:rounded-2xl sm:p-4">
+              <div className="flex min-h-0 flex-1 flex-col rounded-xl border border-divider bg-white p-2.5 shadow-sm">
                 <KitchenOrderQueue
                   tickets={tickets ?? []}
                   storefrontId={storefrontId ?? ''}
@@ -693,10 +720,12 @@ export default function KitchenPage() {
             )}
 
             {tabletTab === 'board' && (
-              <div className="rounded-xl border border-divider bg-white p-4 shadow-sm sm:rounded-2xl">
-                <div className="mb-3">
-                  <h2 className="text-lg font-bold text-text">Live Prep Board</h2>
-                  <p className="text-sm text-textMuted">All active orders aggregated by dish.</p>
+              <div className="rounded-xl border border-divider bg-white p-3.5 shadow-sm">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-base sm:text-lg font-bold text-text">Live Prep Board</h2>
+                    <p className="text-xs sm:text-sm text-textMuted">All active orders aggregated by dish.</p>
+                  </div>
                 </div>
                 {prepBoard.length === 0 ? (
                   <p className="py-10 text-center text-base text-textMuted">
@@ -713,10 +742,28 @@ export default function KitchenPage() {
             )}
 
             {tabletTab === 'prep' && (
-              <div className="rounded-xl border border-divider bg-white p-4 shadow-sm sm:rounded-2xl">
-                <div className="mb-3">
-                  <h2 className="text-lg font-bold text-text">Today&apos;s Prep Plan</h2>
-                  <p className="text-sm text-textMuted">Check off items as you prep them.</p>
+              <div className="rounded-xl border border-divider bg-white p-3.5 shadow-sm">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-base sm:text-lg font-bold text-text">Today&apos;s Prep Plan</h2>
+                    <p className="text-xs sm:text-sm text-textMuted">
+                      {completedPrepCount} of {availablePrepCount} items prepped today.
+                    </p>
+                  </div>
+                  {completedPrepCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPrepped(new Set());
+                        if (typeof window !== 'undefined') {
+                          localStorage.removeItem(todayPrepKey());
+                        }
+                      }}
+                      className="min-h-[38px] rounded-lg border border-border px-3 py-1.5 text-xs font-bold text-textMuted hover:bg-surfaceMuted hover:text-text"
+                    >
+                      Reset Checkoffs
+                    </button>
+                  )}
                 </div>
                 {prepPlan.length === 0 ? (
                   <p className="py-10 text-center text-base text-textMuted">No menu items found.</p>
@@ -724,13 +771,13 @@ export default function KitchenPage() {
                   <div className="overflow-x-auto">
                     <table className="w-full">
                       <thead>
-                        <tr className="border-b border-divider text-left text-xs font-semibold uppercase tracking-wide text-textSubtle">
-                          <th className="pb-3 pr-3 w-12" />
-                          <th className="pb-3 pr-3">Item</th>
-                          <th className="pb-3 pr-3 text-right">Prep qty</th>
-                          <th className="pb-3 pr-3 text-right">Sold</th>
-                          <th className="hidden pb-3 pr-3 text-right md:table-cell">Limit</th>
-                          <th className="hidden pb-3 text-right md:table-cell">Prep time</th>
+                        <tr className="border-b border-divider text-left text-xs font-semibold uppercase tracking-wide text-textSubtle whitespace-nowrap">
+                          <th className="pb-2.5 pr-3 w-12" />
+                          <th className="pb-2.5 pr-3">Item</th>
+                          <th className="pb-2.5 pr-3 text-right">Prep Qty</th>
+                          <th className="pb-2.5 pr-3 text-right">Sold</th>
+                          <th className="hidden pb-2.5 pr-3 text-right md:table-cell">Limit</th>
+                          <th className="hidden pb-2.5 text-right md:table-cell">Prep Time</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -750,35 +797,67 @@ export default function KitchenPage() {
             )}
 
             {tabletTab === 'stock' && (
-              <div className="rounded-xl border border-divider bg-white p-4 shadow-sm sm:rounded-2xl">
-                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h2 className="text-lg font-bold text-text">Quick 86 / Sold Out</h2>
-                    <p className="text-sm text-textMuted">
-                      Tap any dish to mark it sold out or back in stock immediately.
-                    </p>
+              <div className="rounded-xl border border-divider bg-white p-3.5 shadow-sm">
+                <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-base sm:text-lg font-bold text-text">Quick 86 / Stock</h2>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setStockFilter('all')}
+                        className={`min-h-[34px] rounded-full px-3 py-1 text-xs font-bold transition-colors ${
+                          stockFilter === 'all'
+                            ? 'bg-primary text-white'
+                            : 'bg-surfaceMuted text-textMuted hover:text-text'
+                        }`}
+                      >
+                        All ({stockItems.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setStockFilter('86')}
+                        className={`min-h-[34px] rounded-full px-3 py-1 text-xs font-bold transition-colors ${
+                          stockFilter === '86'
+                            ? 'bg-danger text-white'
+                            : 'bg-dangerSoft text-danger hover:bg-danger/20'
+                        }`}
+                      >
+                        86&apos;d ({soldOutCount})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setStockFilter('in_stock')}
+                        className={`min-h-[34px] rounded-full px-3 py-1 text-xs font-bold transition-colors ${
+                          stockFilter === 'in_stock'
+                            ? 'bg-success text-white'
+                            : 'bg-successSoft text-success hover:bg-success/20'
+                        }`}
+                      >
+                        In Stock ({stockItems.length - soldOutCount})
+                      </button>
+                    </div>
                   </div>
                   <Link
                     href="/dashboard/menu"
-                    className="inline-flex min-h-[40px] items-center rounded-lg border border-border px-3 py-1.5 text-xs font-bold text-text hover:bg-surfaceMuted"
+                    className="inline-flex min-h-[36px] items-center rounded-lg border border-border px-3 py-1 text-xs font-bold text-text hover:bg-surfaceMuted"
                   >
                     Full Menu Editor →
                   </Link>
                 </div>
 
-                <div className="relative mb-3">
+                <div className="relative mb-2.5">
                   <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-textMuted" />
                   <input
                     type="search"
                     value={stockSearch}
                     onChange={(e) => setStockSearch(e.target.value)}
                     placeholder="Search dish to 86..."
-                    className="min-h-[44px] w-full rounded-xl border border-borderStrong bg-surface pl-10 pr-4 text-base text-text focus-visible:outline-none focus-visible:shadow-focus"
+                    className="min-h-[40px] w-full rounded-xl border border-borderStrong bg-surface pl-10 pr-4 text-sm sm:text-base text-text focus-visible:outline-none focus-visible:shadow-focus"
                   />
                 </div>
 
                 {filteredStockItems.length === 0 ? (
-                  <p className="py-10 text-center text-base text-textMuted">No menu items found.</p>
+                  <p className="py-10 text-center text-base text-textMuted">No menu items match.</p>
                 ) : (
                   <div className="grid gap-2.5 sm:grid-cols-2">
                     {filteredStockItems.map((item) => {
@@ -786,17 +865,17 @@ export default function KitchenPage() {
                       return (
                         <div
                           key={item.id}
-                          className={`flex items-center justify-between gap-3 rounded-xl border p-3.5 transition-colors ${
+                          className={`flex items-center justify-between gap-2.5 rounded-xl border p-3 transition-colors ${
                             is86
-                              ? 'border-danger/30 bg-dangerSoft/50'
+                              ? 'border-danger/40 bg-dangerSoft/60'
                               : 'border-divider bg-white'
                           }`}
                         >
-                          <div className="min-w-0">
-                            <p className={`truncate text-base font-bold ${is86 ? 'line-through text-textMuted' : 'text-text'}`}>
+                          <div className="min-w-0 flex-1">
+                            <p className={`line-clamp-2 text-sm sm:text-base font-bold leading-snug ${is86 ? 'line-through text-textMuted' : 'text-text'}`}>
                               {item.name}
                             </p>
-                            <p className="text-xs text-textMuted tabular-nums">
+                            <p className="mt-0.5 text-xs text-textMuted tabular-nums">
                               Sold today: {item.daily_sold ?? 0}
                               {item.daily_limit != null ? ` / ${item.daily_limit}` : ''}
                             </p>
@@ -805,7 +884,7 @@ export default function KitchenPage() {
                             type="button"
                             disabled={togglingStockId === item.id}
                             onClick={() => void toggleItemSoldOut(item)}
-                            className={`min-h-[46px] min-w-[104px] shrink-0 rounded-xl px-3.5 py-2 text-sm font-extrabold transition-colors disabled:opacity-50 ${
+                            className={`min-h-[44px] min-w-[96px] shrink-0 rounded-xl px-3 py-2 text-xs sm:text-sm font-extrabold transition-colors disabled:opacity-50 ${
                               is86
                                 ? 'bg-danger text-white hover:bg-danger/90'
                                 : 'bg-success text-white hover:bg-success/90'
@@ -822,16 +901,16 @@ export default function KitchenPage() {
             )}
 
             {tabletTab === 'controls' && (
-              <div className="space-y-4">
+              <div className="space-y-3">
                 <ServiceControls />
                 {printerStatus !== null && (
-                  <div className="rounded-xl border border-divider bg-white p-4 shadow-sm">
+                  <div className="rounded-xl border border-divider bg-white p-3.5 shadow-sm">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <div className="flex items-center gap-3">
-                        <Printer className="h-6 w-6 text-primary" />
+                        <Printer className="h-5 w-5 text-primary" />
                         <div>
-                          <h2 className="text-base font-bold text-text">Bluetooth 80mm Thermal Printer</h2>
-                          <p className="text-sm text-textMuted">{printerStatus}</p>
+                          <h2 className="text-sm sm:text-base font-bold text-text">Bluetooth 80mm Thermal Printer</h2>
+                          <p className="text-xs sm:text-sm text-textMuted">{printerStatus}</p>
                         </div>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
@@ -845,7 +924,7 @@ export default function KitchenPage() {
                             ).RideNDineAndroid;
                             bridge?.selectBluetoothPrinter?.();
                           }}
-                          className="min-h-[44px] rounded-lg bg-primary px-4 py-2 text-sm font-bold text-white hover:bg-primaryHover"
+                          className="min-h-[40px] rounded-lg bg-primary px-3.5 py-1.5 text-xs sm:text-sm font-bold text-white hover:bg-primaryHover"
                         >
                           Select Printer
                         </button>
@@ -859,7 +938,7 @@ export default function KitchenPage() {
                             ).RideNDineAndroid;
                             bridge?.testPrintEscPos?.();
                           }}
-                          className="min-h-[44px] rounded-lg border border-border px-4 py-2 text-sm font-bold text-text hover:bg-surfaceMuted"
+                          className="min-h-[40px] rounded-lg border border-border px-3.5 py-1.5 text-xs sm:text-sm font-bold text-text hover:bg-surfaceMuted"
                         >
                           Test Print
                         </button>
