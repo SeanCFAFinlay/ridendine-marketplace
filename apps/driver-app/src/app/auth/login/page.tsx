@@ -46,32 +46,34 @@ function DriverLoginForm() {
   };
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-gradient-to-br from-opsCanvas to-[#1a2d3d] px-4">
+    <div className="flex min-h-screen flex-col items-center justify-center bg-gradient-to-br from-opsCanvas to-[#1a2d3d] px-4 py-4">
       <div className="w-full max-w-md">
         {/* Logo */}
-        <div className="mb-8 text-center">
-          <div className="mb-3 flex justify-center">
+        <div className="mb-4 text-center sm:mb-6">
+          <div className="mb-2 flex justify-center">
             <Image
               src="/logo.png"
               alt="RideNDine"
               width={112}
               height={140}
-              className="h-24 w-auto object-contain drop-shadow"
+              className="h-14 w-auto object-contain drop-shadow sm:h-20"
               priority
             />
           </div>
           <h1 className="sr-only">RideNDine Driver Portal</h1>
-          <p className="mt-1 text-sm font-semibold tracking-wide text-textSubtle">Driver Portal</p>
+          <p className="text-xs font-semibold tracking-wide text-textSubtle sm:text-sm">
+            Driver Portal — Rides • Food • Deliveries
+          </p>
         </div>
 
         {/* Login Card */}
-        <div className="rounded-2xl bg-white p-8 shadow-xl">
-          <div className="mb-6 text-center">
-            <h2 className="text-xl font-bold text-text">Welcome back, Driver</h2>
-            <p className="mt-1 text-sm text-textMuted">Sign in to start delivering</p>
+        <div className="rounded-2xl bg-white p-5 shadow-xl sm:p-7">
+          <div className="mb-4 text-center sm:mb-5">
+            <h2 className="text-lg font-bold text-text sm:text-xl">Welcome back, Driver</h2>
+            <p className="mt-0.5 text-xs text-textMuted sm:text-sm">Sign in to accept rides and deliveries</p>
           </div>
 
-          <form onSubmit={handleSubmit} className="space-y-5">
+          <form onSubmit={handleSubmit} className="space-y-3.5 sm:space-y-4">
             {error && (
               <div className="rounded-lg border border-danger/30 bg-dangerSoft p-3 text-sm text-danger">
                 {error}

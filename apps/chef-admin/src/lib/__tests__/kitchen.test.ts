@@ -129,12 +129,13 @@ describe('computePrepPlan', () => {
   });
 
   it('buckets midnight-boundary orders to the intended weekday in KITCHEN_TZ', () => {
-    // 2026-06-19T06:59:00Z = 23:59 Thursday June 18 PDT -> Thursday, NOT Friday
-    // 2026-06-12T07:01:00Z = 00:01 Friday June 12 PDT -> Friday
+    // America/Toronto in June is EDT (UTC-4):
+    // 2026-06-19T03:59:00Z = 23:59 Thursday June 18 EDT -> Thursday, NOT Friday
+    // 2026-06-12T04:01:00Z = 00:01 Friday June 12 EDT -> Friday
     const item = { ...ITEM_BASE, daily_limit: 20 };
     const orders = [
-      { id: 'thu', created_at: '2026-06-19T06:59:00Z', order_items: [{ quantity: 10, menu_item: { id: 'item-1' } }] },
-      { id: 'fri', created_at: '2026-06-12T07:01:00Z', order_items: [{ quantity: 5, menu_item: { id: 'item-1' } }] },
+      { id: 'thu', created_at: '2026-06-19T03:59:00Z', order_items: [{ quantity: 10, menu_item: { id: 'item-1' } }] },
+      { id: 'fri', created_at: '2026-06-12T04:01:00Z', order_items: [{ quantity: 5, menu_item: { id: 'item-1' } }] },
     ];
     // Only the Friday order should count. avg=5. net daily_sold=0 -> 5.
     const [result] = computePrepPlan([item], orders, FRIDAY_NOW, KITCHEN_TZ);

@@ -1,6 +1,6 @@
 // SHORTCUT: single hardcoded timezone for weekday bucketing.
 // Ceiling: single tz; trigger: per-storefront timezone storage added to DB.
-export const KITCHEN_TZ = 'America/Vancouver';
+export const KITCHEN_TZ = 'America/Toronto';
 
 const SAME_WEEKDAY_LOOKBACK = 4;
 

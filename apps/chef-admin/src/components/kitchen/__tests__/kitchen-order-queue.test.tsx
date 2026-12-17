@@ -393,4 +393,54 @@ describe('KitchenOrderQueue', () => {
       );
     });
   });
+
+  it('requires reject confirmation with a reason and renders a 1-tap Call Driver link', async () => {
+    (global.fetch as jest.Mock).mockResolvedValue({
+      ok: true,
+      json: async () => ({ success: true, data: { updated: true } }),
+    });
+
+    render(
+      <KitchenOrderQueue
+        tickets={[
+          ticket({ id: 'ord-rej', status: 'pending', orderNumber: 'RD-REJ' }),
+          ticket({
+            id: 'ord-call',
+            status: 'ready_for_pickup',
+            orderNumber: 'RD-CALL',
+            driverName: 'Sarah Kim',
+            driverPhone: '+19055551234',
+            deliveryStatus: 'driver_assigned',
+          }),
+        ]}
+        storefrontId="sf-1"
+      />
+    );
+
+    // 1-tap Call Driver link present when driverPhone is provided
+    const callLink = screen.getByRole('link', { name: /Call driver Sarah Kim/i });
+    expect(callLink).toHaveAttribute('href', 'tel:+19055551234');
+
+    // Tapping Reject opens confirmation dialog instead of firing PATCH immediately
+    fireEvent.click(screen.getByRole('button', { name: 'Reject' }));
+    expect(global.fetch).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog', { name: /Reject order #RD-REJ/i })).toBeInTheDocument();
+
+    // Selecting a reason confirms rejection and sends PATCH with the reason code
+    fireEvent.click(screen.getByRole('button', { name: 'Item Out of Stock' }));
+
+    await waitFor(() => {
+      expect(global.fetch).toHaveBeenCalledWith(
+        '/api/orders/ord-rej',
+        expect.objectContaining({
+          method: 'PATCH',
+          body: JSON.stringify({
+            action: 'reject',
+            status: 'rejected',
+            reason: 'out_of_stock',
+          }),
+        })
+      );
+    });
+  });
 });

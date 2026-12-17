@@ -27,7 +27,11 @@ import {
   Printer,
   Search,
 } from 'lucide-react';
-import { KitchenOrderQueue, type KitchenTextScale } from '@/components/kitchen/kitchen-order-queue';
+import {
+  KitchenOrderQueue,
+  printThermalTicket,
+  type KitchenTextScale,
+} from '@/components/kitchen/kitchen-order-queue';
 import { KitchenCommandHeader } from '@/components/kitchen/kitchen-command-header';
 import { ServiceControls } from '@/components/kitchen/service-controls';
 import { ChefAppQrModal } from '@/components/chef-app-qr-modal';
@@ -81,12 +85,28 @@ interface StockMenuItem {
   is_sold_out: boolean;
 }
 
+interface HistoryOrder {
+  id: string;
+  orderNumber: string;
+  status: string;
+  total: number;
+  createdAt: string;
+  completedAt: string | null;
+  specialInstructions: string | null;
+  items: {
+    name: string;
+    quantity: number;
+    specialInstructions: string | null;
+  }[];
+}
+
 interface OverviewPayload {
   load: KitchenLoad;
   metrics: ServiceMetrics;
   prepPlan: PrepPlanItem[];
   prepBoard: PrepBoardItem[];
   stockItems?: StockMenuItem[];
+  recentHistory?: HistoryOrder[];
   service: { isPaused: boolean; isActive: boolean };
   tickets: KitchenTicket[];
   storefrontId: string;
@@ -259,7 +279,7 @@ export default function KitchenPage() {
   const [pausing, setPausing] = useState(false);
   const [prepped, setPrepped] = useState<Set<string>>(new Set());
   const [tabletMode, setTabletMode] = useState(false);
-  const [tabletTab, setTabletTab] = useState<'orders' | 'board' | 'prep' | 'stock' | 'controls'>('orders');
+  const [tabletTab, setTabletTab] = useState<'orders' | 'board' | 'prep' | 'stock' | 'controls' | 'history'>('orders');
   const [wakeLockActive, setWakeLockActive] = useState(false);
   const [textScale, setTextScale] = useState<KitchenTextScale>('normal');
   const [clockStr, setClockStr] = useState('');
@@ -512,7 +532,17 @@ export default function KitchenPage() {
     );
   }
 
-  const { load, metrics, prepPlan, prepBoard, stockItems = [], service, tickets, storefrontId } = data;
+  const {
+    load,
+    metrics,
+    prepPlan,
+    prepBoard,
+    stockItems = [],
+    recentHistory = [],
+    service,
+    tickets,
+    storefrontId,
+  } = data;
   const isSlammed = load.level === 'slammed';
   const isLowBattery =
     typeof deviceStatus.batteryPct === 'number' &&
@@ -900,6 +930,115 @@ export default function KitchenPage() {
               </div>
             )}
 
+            {tabletTab === 'history' && (
+              <div className="rounded-xl border border-divider bg-white p-3.5 shadow-sm">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-base sm:text-lg font-bold text-text">Recent Order History</h2>
+                    <p className="text-xs sm:text-sm text-textMuted">
+                      Completed &amp; closed orders from the last 48 hours. Tap Reprint for a kitchen ticket.
+                    </p>
+                  </div>
+                  <Link
+                    href="/dashboard/orders"
+                    className="inline-flex min-h-[38px] items-center rounded-lg border border-border px-3 py-1.5 text-xs font-bold text-text hover:bg-surfaceMuted"
+                  >
+                    Full Order Ledger →
+                  </Link>
+                </div>
+
+                {recentHistory.length === 0 ? (
+                  <p className="py-10 text-center text-base text-textMuted">No closed orders yet today.</p>
+                ) : (
+                  <div className="grid gap-2.5 sm:grid-cols-2">
+                    {recentHistory.map((ord) => {
+                      const isBad = ord.status === 'cancelled' || ord.status === 'rejected';
+                      return (
+                        <div
+                          key={ord.id}
+                          className="flex flex-col justify-between gap-2.5 rounded-xl border border-divider bg-surface p-3.5"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <span className="text-base font-extrabold tabular-nums text-text">
+                                #{ord.orderNumber}
+                              </span>
+                              <p className="text-xs text-textMuted">
+                                {ord.createdAt
+                                  ? new Date(ord.createdAt).toLocaleString([], {
+                                      month: 'short',
+                                      day: 'numeric',
+                                      hour: 'numeric',
+                                      minute: '2-digit',
+                                    })
+                                  : ''}
+                              </p>
+                            </div>
+                            <div className="text-right">
+                              <span
+                                className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-bold capitalize ${
+                                  isBad
+                                    ? 'bg-dangerSoft text-danger'
+                                    : 'bg-successSoft text-success'
+                                }`}
+                              >
+                                {ord.status.replace(/_/g, ' ')}
+                              </span>
+                              <p className="mt-1 text-sm font-extrabold tabular-nums text-text">
+                                ${ord.total.toFixed(2)}
+                              </p>
+                            </div>
+                          </div>
+
+                          {ord.items.length > 0 && (
+                            <ul className="space-y-0.5 border-t border-divider pt-2 text-xs sm:text-sm text-text">
+                              {ord.items.map((it, idx) => (
+                                <li key={idx}>
+                                  <span className="font-bold text-primary tabular-nums">{it.quantity}x</span>{' '}
+                                  {it.name}
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+
+                          <div className="flex items-center gap-2 pt-1">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                printThermalTicket({
+                                  id: ord.id,
+                                  orderNumber: ord.orderNumber,
+                                  status: ord.status,
+                                  createdAt: ord.createdAt,
+                                  prepStartedAt: null,
+                                  estimatedReadyAt: null,
+                                  estimatedPrepMinutes: null,
+                                  specialInstructions: ord.specialInstructions,
+                                  customerName: null,
+                                  items: ord.items,
+                                  totalQty: ord.items.reduce((s, i) => s + i.quantity, 0),
+                                })
+                              }
+                              className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-lg border border-border bg-white px-3 py-1.5 text-xs sm:text-sm font-bold text-text hover:bg-surfaceMuted"
+                            >
+                              <Printer className="h-4 w-4 text-primary" />
+                              <span>Reprint Ticket</span>
+                            </button>
+                            <Link
+                              href={`/dashboard/orders/${ord.id}`}
+                              className="inline-flex min-h-[40px] items-center justify-center rounded-lg border border-border bg-white px-3 py-1.5 text-xs sm:text-sm font-semibold text-textMuted hover:bg-surfaceMuted hover:text-text"
+                            >
+                              Details
+                            </Link>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
             {tabletTab === 'controls' && (
               <div className="space-y-3">
                 <ServiceControls />
@@ -1018,13 +1157,18 @@ export default function KitchenPage() {
               <SlidersHorizontal className="h-4 w-4 shrink-0" />
               <span className="truncate">Service</span>
             </button>
-            <Link
-              href="/dashboard/orders"
-              className="flex min-h-[46px] items-center justify-center gap-1.5 rounded-xl px-2 py-1.5 text-xs font-bold text-textMuted transition-colors hover:bg-surfaceMuted hover:text-text sm:text-sm"
+            <button
+              type="button"
+              onClick={() => setTabletTab('history')}
+              className={`flex min-h-[46px] items-center justify-center gap-1.5 rounded-xl px-2 py-1.5 text-xs font-bold transition-colors sm:text-sm ${
+                tabletTab === 'history'
+                  ? 'bg-primary text-white shadow-sm'
+                  : 'text-textMuted hover:bg-surfaceMuted hover:text-text'
+              }`}
             >
               <History className="h-4 w-4 shrink-0" />
               <span className="truncate">History</span>
-            </Link>
+            </button>
           </div>
         </nav>
       </div>

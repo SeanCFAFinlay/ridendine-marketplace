@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
+import { Car, Package, Utensils, Volume2 } from 'lucide-react';
 import type { Driver, Delivery } from '@ridendine/db';
 import type { DriverOperationsSummary, DriverShiftOperationsSummary } from '@ridendine/types';
 import { DELIVERY_STATUS_LABELS } from '@ridendine/ui';
@@ -517,6 +518,72 @@ export default function DriverDashboard({ driver, activeDeliveries }: DriverDash
     ? isOnShift ? 'Ending...' : 'Starting...'
     : isOnShift ? 'End shift' : 'Start shift';
   const shiftStatusLabel = presenceLoading ? 'Loading...' : isOnShift ? 'On shift' : 'Off shift';
+  const [serviceModes, setServiceModes] = useState<{
+    food: boolean;
+    parcel: boolean;
+    rides: boolean;
+  }>({ food: true, parcel: true, rides: true });
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const saved = localStorage.getItem('ridendine_driver_service_modes');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && typeof parsed === 'object') {
+          setServiceModes({
+            food: parsed.food !== false,
+            parcel: parsed.parcel !== false,
+            rides: parsed.rides !== false,
+          });
+        }
+      }
+    } catch {
+      // ignore invalid saved preferences
+    }
+  }, []);
+
+  const toggleServiceMode = (key: 'food' | 'parcel' | 'rides') => {
+    setServiceModes((prev) => {
+      const next = { ...prev, [key]: !prev[key] };
+      // Ensure at least one service type stays enabled
+      if (!next.food && !next.parcel && !next.rides) return prev;
+      if (typeof window !== 'undefined') {
+        try {
+          localStorage.setItem('ridendine_driver_service_modes', JSON.stringify(next));
+        } catch {
+          // ignore storage quota
+        }
+      }
+      return next;
+    });
+  };
+
+  const triggerTestDriverAlert = () => {
+    try {
+      const bridge = (
+        window as unknown as {
+          RideNDineDriverAndroid?: { playOfferAlert?: () => void };
+        }
+      ).RideNDineDriverAndroid;
+      if (bridge?.playOfferAlert) {
+        bridge.playOfferAlert();
+        return;
+      }
+      const ctx = new AudioContext();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.frequency.value = 880;
+      gain.gain.value = 0.3;
+      osc.start();
+      osc.stop(ctx.currentTime + 0.25);
+    } catch {
+      // ignore if audio unavailable
+    }
+  };
+
   const shiftDurationLabel = isOnShift
     ? formatShiftDuration(shiftSummary?.shiftStartedAt, nowMs)
     : 'Not on shift';
@@ -626,6 +693,62 @@ export default function DriverDashboard({ driver, activeDeliveries }: DriverDash
             Complete active deliveries before ending your shift.
           </p>
         )}
+
+        {/* Multi-service job toggles: Food Delivery, Parcel/Courier, Passenger Rides */}
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-divider bg-surfaceMuted/70 p-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="px-1 text-xs font-bold uppercase tracking-wide text-textMuted">
+              Accepting:
+            </span>
+            <button
+              type="button"
+              onClick={() => toggleServiceMode('food')}
+              aria-pressed={serviceModes.food}
+              className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs sm:text-sm font-bold transition-colors ${
+                serviceModes.food
+                  ? 'border-primary bg-primarySoft text-primary'
+                  : 'border-border bg-white text-textMuted'
+              }`}
+            >
+              <Utensils className="h-4 w-4" />
+              <span>Food Delivery</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => toggleServiceMode('parcel')}
+              aria-pressed={serviceModes.parcel}
+              className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs sm:text-sm font-bold transition-colors ${
+                serviceModes.parcel
+                  ? 'border-info bg-infoSoft text-info'
+                  : 'border-border bg-white text-textMuted'
+              }`}
+            >
+              <Package className="h-4 w-4" />
+              <span>Parcels &amp; Errands</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => toggleServiceMode('rides')}
+              aria-pressed={serviceModes.rides}
+              className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs sm:text-sm font-bold transition-colors ${
+                serviceModes.rides
+                  ? 'border-success bg-successSoft text-success'
+                  : 'border-border bg-white text-textMuted'
+              }`}
+            >
+              <Car className="h-4 w-4" />
+              <span>Passenger Rides</span>
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={triggerTestDriverAlert}
+            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-border bg-white px-3 py-1.5 text-xs sm:text-sm font-semibold text-textMuted hover:border-primary hover:text-text transition-colors"
+          >
+            <Volume2 className="h-4 w-4 text-primary" />
+            <span>Test Alert</span>
+          </button>
+        </div>
 
         <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           <CommandMetric

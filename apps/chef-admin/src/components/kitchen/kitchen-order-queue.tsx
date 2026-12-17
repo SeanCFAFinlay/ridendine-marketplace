@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { BellRing, Clock, Printer, Truck, Volume2, VolumeX } from 'lucide-react';
+import { BellRing, Clock, Phone, Printer, Truck, Volume2, VolumeX, X } from 'lucide-react';
 import { Badge, Button, LiveIndicator } from '@ridendine/ui';
 import type { LiveIndicatorStatus } from '@ridendine/ui';
 import { KITCHEN_NEXT_TRANSITION, KITCHEN_REJECT_TRANSITION } from '@ridendine/utils';
@@ -213,7 +213,7 @@ function buildEscPosPlainText(ticket: KitchenTicket): string {
   return lines.join('\n');
 }
 
-function printThermalTicket(ticket: KitchenTicket) {
+export function printThermalTicket(ticket: KitchenTicket) {
   // Prefer zero-tap Bluetooth 80mm ESC/POS thermal printer when paired on Android tablet
   try {
     const bridge = (
@@ -305,6 +305,13 @@ function formatPlacedTime(iso: string): string {
 
 const PREP_TIME_PRESETS = [15, 20, 30, 45] as const;
 
+const REJECT_REASONS: Array<{ code: string; label: string }> = [
+  { code: 'too_busy', label: 'Kitchen Too Busy' },
+  { code: 'out_of_stock', label: 'Item Out of Stock' },
+  { code: 'kitchen_closing', label: 'Kitchen Closing Soon' },
+  { code: 'other', label: 'Other Reason' },
+];
+
 function formatDeliveryStatus(status: string | null | undefined): string {
   switch (status) {
     case 'assigned':
@@ -336,6 +343,7 @@ interface TicketCardProps {
     nextStatus: string,
     extra?: Record<string, unknown>
   ) => void;
+  onRequestReject: (ticket: KitchenTicket) => void;
   onDelayPrep: (ticket: KitchenTicket, addMinutes: number) => void;
 }
 
@@ -345,6 +353,7 @@ function TicketCard({
   isInFlight,
   textScale,
   onAction,
+  onRequestReject,
   onDelayPrep,
 }: TicketCardProps) {
   const nextTransition = (KITCHEN_NEXT_TRANSITION as Record<string, KitchenTransition | undefined>)[ticket.status];
@@ -437,18 +446,30 @@ function TicketCard({
       {/* Driver arrival / pickup status strip for ready & preparing orders */}
       {(ticket.status === 'ready_for_pickup' || ticket.driverName || ticket.deliveryStatus) && (
         <div
-          className={`flex flex-wrap items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs sm:text-sm font-semibold ${
+          className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-xs sm:text-sm font-semibold ${
             ticket.deliveryStatus === 'arrived_at_pickup'
               ? 'border-success bg-successSoft text-success'
               : 'border-info/30 bg-infoSoft text-info'
           }`}
         >
-          <Truck className="h-4 w-4 shrink-0" />
-          <span className="min-w-0 flex-1 break-words">
-            {ticket.driverName
-              ? `${ticket.driverName} — ${formatDeliveryStatus(ticket.deliveryStatus)}`
-              : formatDeliveryStatus(ticket.deliveryStatus)}
-          </span>
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            <Truck className="h-4 w-4 shrink-0" />
+            <span className="min-w-0 flex-1 break-words">
+              {ticket.driverName
+                ? `${ticket.driverName} — ${formatDeliveryStatus(ticket.deliveryStatus)}`
+                : formatDeliveryStatus(ticket.deliveryStatus)}
+            </span>
+          </div>
+          {ticket.driverPhone && (
+            <a
+              href={`tel:${ticket.driverPhone}`}
+              aria-label={`Call driver ${ticket.driverName ?? ''}`.trim()}
+              className="inline-flex min-h-[32px] shrink-0 items-center gap-1 rounded-md bg-white px-2.5 py-1 text-xs font-bold text-text shadow-xs hover:bg-surfaceMuted"
+            >
+              <Phone className="h-3.5 w-3.5 text-primary" />
+              <span>Call</span>
+            </a>
+          )}
         </div>
       )}
 
@@ -523,11 +544,7 @@ function TicketCard({
             size="md"
             variant="ghost"
             className="min-h-[44px] shrink-0 border border-danger/30 px-3 text-xs sm:text-sm font-semibold text-danger hover:bg-dangerSoft"
-            onClick={() =>
-              onAction(ticket, KITCHEN_REJECT_TRANSITION.action, KITCHEN_REJECT_TRANSITION.nextStatus, {
-                reason: 'too_busy',
-              })
-            }
+            onClick={() => onRequestReject(ticket)}
             disabled={isInFlight}
           >
             Reject
@@ -553,6 +570,7 @@ interface KDSColumnProps {
     nextStatus: string,
     extra?: Record<string, unknown>
   ) => void;
+  onRequestReject: (ticket: KitchenTicket) => void;
   onDelayPrep: (ticket: KitchenTicket, addMinutes: number) => void;
 }
 
@@ -563,6 +581,7 @@ function KDSColumn({
   textScale,
   fillHeight = false,
   onAction,
+  onRequestReject,
   onDelayPrep,
 }: KDSColumnProps & { fillHeight?: boolean }) {
   const colTickets = tickets.filter((t) => col.statuses.includes(t.status));
@@ -594,6 +613,7 @@ function KDSColumn({
               isInFlight={inFlightIds.current?.has(ticket.id) ?? false}
               textScale={textScale}
               onAction={onAction}
+              onRequestReject={onRequestReject}
               onDelayPrep={onDelayPrep}
             />
           ))
@@ -623,6 +643,7 @@ export function KitchenOrderQueue({
   const [queue, setQueue] = useState<KitchenTicket[]>(() => sortTickets(tickets));
   const [newCount, setNewCount] = useState(0);
   const [alarmMuted, setAlarmMuted] = useState(false);
+  const [rejectingTicket, setRejectingTicket] = useState<KitchenTicket | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [realtimeStatus, setRealtimeStatus] = useState<LiveIndicatorStatus>('connecting');
   const [autoPrint, setAutoPrint] = useState(() => {
@@ -1030,11 +1051,73 @@ export function KitchenOrderQueue({
                   textScale={textScale}
                   fillHeight={fullWidth}
                   onAction={handleAction}
+                  onRequestReject={setRejectingTicket}
                   onDelayPrep={handleDelayPrep}
                 />
               </div>
             );
           })}
+        </div>
+      )}
+
+      {/* Reject Confirmation Modal — prevents accidental cancellations on kitchen tablets */}
+      {rejectingTicket && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Reject order #${rejectingTicket.orderNumber}`}
+          className="fixed inset-0 z-modal flex items-center justify-center bg-black/60 p-4"
+        >
+          <div className="w-full max-w-md rounded-2xl border border-divider bg-white p-5 shadow-2xl">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="text-lg font-extrabold text-text">
+                  Reject Order #{rejectingTicket.orderNumber}?
+                </h3>
+                <p className="mt-0.5 text-sm text-textMuted">
+                  Choose a reason to notify the customer and refund automatically.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRejectingTicket(null)}
+                aria-label="Cancel reject"
+                className="flex h-10 w-10 items-center justify-center rounded-lg text-textMuted hover:bg-surfaceMuted hover:text-text"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="mt-4 grid grid-cols-2 gap-2.5">
+              {REJECT_REASONS.map((r) => (
+                <button
+                  key={r.code}
+                  type="button"
+                  onClick={() => {
+                    const target = rejectingTicket;
+                    setRejectingTicket(null);
+                    void handleAction(
+                      target,
+                      KITCHEN_REJECT_TRANSITION.action,
+                      KITCHEN_REJECT_TRANSITION.nextStatus,
+                      { reason: r.code }
+                    );
+                  }}
+                  className="min-h-[48px] rounded-xl border-2 border-danger/30 bg-dangerSoft px-3 py-2.5 text-sm font-bold text-danger hover:bg-danger hover:text-white transition-colors"
+                >
+                  {r.label}
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setRejectingTicket(null)}
+              className="mt-3 min-h-[44px] w-full rounded-xl border border-border bg-surfaceMuted px-4 py-2 text-sm font-bold text-text hover:bg-surface"
+            >
+              Keep Order
+            </button>
+          </div>
         </div>
       )}
     </div>

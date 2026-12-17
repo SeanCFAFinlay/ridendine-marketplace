@@ -77,10 +77,12 @@ export async function GET(): Promise<Response> {
 
         adminClient
           .from('orders')
-          .select('total, created_at, prep_started_at, actual_ready_at')
+          .select(
+            'id, order_number, status, total, created_at, prep_started_at, actual_ready_at, completed_at, special_instructions, order_items ( quantity, special_instructions, menu_item:menu_items ( name ) )'
+          )
           .eq('storefront_id', storefrontId)
           .neq('is_test', true)
-          .in('status', ['delivered', 'completed'])
+          .in('status', ['delivered', 'completed', 'cancelled', 'rejected'])
           .gte('created_at', todayCutoff.toISOString()),
       ]);
 
@@ -120,7 +122,42 @@ export async function GET(): Promise<Response> {
     );
 
     if (closedTodayResult.error) console.error('Kitchen overview: closed-today query error', closedTodayResult.error);
-    const closedToday = (closedTodayResult.data ?? []) as unknown as ClosedOrderForMetrics[];
+    type RawClosedOrder = ClosedOrderForMetrics & {
+      id?: string;
+      order_number?: string | null;
+      status?: string | null;
+      completed_at?: string | null;
+      special_instructions?: string | null;
+      order_items?: Array<{
+        quantity: number;
+        special_instructions: string | null;
+        menu_item: { name: string } | null;
+      }>;
+    };
+    const rawClosedAll = (closedTodayResult.data ?? []) as unknown as RawClosedOrder[];
+    const closedToday = rawClosedAll.filter(
+      (o) => !o.status || o.status === 'delivered' || o.status === 'completed'
+    ) as ClosedOrderForMetrics[];
+
+    const recentHistory = [...rawClosedAll]
+      .sort((a, b) => Date.parse(b.created_at || '') - Date.parse(a.created_at || ''))
+      .slice(0, 20)
+      .map((o) => ({
+        id: o.id ?? '',
+        orderNumber: o.order_number ?? (o.id ? o.id.slice(-6).toUpperCase() : ''),
+        status: o.status ?? 'completed',
+        total: Number(o.total ?? 0),
+        createdAt: o.created_at ?? '',
+        completedAt: o.completed_at ?? o.actual_ready_at ?? null,
+        specialInstructions: o.special_instructions ?? null,
+        items: (o.order_items ?? [])
+          .filter((oi) => oi.menu_item !== null)
+          .map((oi) => ({
+            name: oi.menu_item!.name,
+            quantity: oi.quantity,
+            specialInstructions: oi.special_instructions ?? null,
+          })),
+      }));
 
     const load = computeKitchenLoad(activeOrders, storefront);
     const prepPlan = computePrepPlan(menuItems, historicalOrders, now);
@@ -134,6 +171,7 @@ export async function GET(): Promise<Response> {
       prepPlan,
       prepBoard,
       stockItems: menuItems,
+      recentHistory,
       service: {
         isPaused: storefront.is_paused ?? false,
         isActive: storefront.is_active ?? false,

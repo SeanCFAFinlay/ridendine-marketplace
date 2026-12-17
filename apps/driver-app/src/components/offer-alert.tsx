@@ -5,9 +5,12 @@ import { Button, type LiveIndicatorStatus } from '@ridendine/ui';
 import { createBrowserClient } from '@ridendine/db';
 import { formatCurrency } from '@ridendine/utils';
 
+type ServiceJobType = 'food_delivery' | 'parcel_delivery' | 'passenger_ride';
+
 interface DeliveryOffer {
   id: string;
   deliveryId: string;
+  jobType: ServiceJobType;
   pickupAddress: string;
   dropoffAddress: string;
   distanceKm: number;
@@ -18,6 +21,24 @@ interface DeliveryOffer {
   storefrontName: string | null;
   expiresAt: string;
 }
+
+const JOB_TYPE_META: Record<ServiceJobType, { heading: string; badge: string; tone: string }> = {
+  food_delivery: {
+    heading: 'New Delivery!',
+    badge: 'Food Delivery',
+    tone: 'bg-primarySoft text-primary',
+  },
+  parcel_delivery: {
+    heading: 'New Parcel Delivery!',
+    badge: 'Parcel / Courier',
+    tone: 'bg-infoSoft text-info',
+  },
+  passenger_ride: {
+    heading: 'New Ride Request!',
+    badge: 'Passenger Ride',
+    tone: 'bg-successSoft text-success',
+  },
+};
 
 interface OfferAlertProps {
   driverId: string;
@@ -80,9 +101,20 @@ function mapBroadcastToOffer(payload: Record<string, unknown>): DeliveryOffer | 
     typeof payload.storefrontName === 'string' && payload.storefrontName.trim() !== ''
       ? payload.storefrontName
       : null;
+  const rawJobType =
+    typeof payload.jobType === 'string'
+      ? payload.jobType
+      : typeof payload.serviceType === 'string'
+        ? payload.serviceType
+        : 'food_delivery';
+  const jobType: ServiceJobType =
+    rawJobType === 'parcel_delivery' || rawJobType === 'passenger_ride'
+      ? rawJobType
+      : 'food_delivery';
   return {
     id: attemptId,
     deliveryId,
+    jobType,
     pickupAddress,
     dropoffAddress,
     distanceKm,
@@ -106,7 +138,29 @@ function formatRouteTime(seconds: number | null) {
   return `${minutes} min`;
 }
 
-function playAlertSound() {
+function playAlertSound(offer?: DeliveryOffer) {
+  // Trigger loud native Android Driver alert + heads-up notification when inside RideNDine Driver app
+  try {
+    const bridge = (
+      window as unknown as {
+        RideNDineDriverAndroid?: {
+          playOfferAlert?: () => void;
+          showNewOfferNotification?: (title: string, summary: string) => void;
+        };
+      }
+    )?.RideNDineDriverAndroid;
+    bridge?.playOfferAlert?.();
+    if (offer && bridge?.showNewOfferNotification) {
+      const meta = JOB_TYPE_META[offer.jobType];
+      bridge.showNewOfferNotification(
+        `${meta.badge} • ${formatMoney(offer.estimatedPayout)}`,
+        offer.pickupAddress || 'Tap to view pickup details'
+      );
+    }
+  } catch {
+    // ignore native bridge error
+  }
+
   try {
     const ctx = new AudioContext();
     const osc = ctx.createOscillator();
@@ -278,7 +332,7 @@ export function OfferAlert({ driverId, isOnline, onChannelStatus }: OfferAlertPr
     updateCountdown();
 
     if (!hasPlayedSound.current) {
-      playAlertSound();
+      playAlertSound(offer);
       hasPlayedSound.current = true;
     }
 
@@ -340,12 +394,17 @@ export function OfferAlert({ driverId, isOnline, onChannelStatus }: OfferAlertPr
 
   if (!offer) return null;
 
+  const jobMeta = JOB_TYPE_META[offer.jobType];
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-      <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl animate-in fade-in zoom-in duration-300">
-        <div className="mb-4 flex items-center justify-between">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3 sm:p-4">
+      <div className="max-h-[92vh] w-full max-w-md overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl sm:p-6 animate-in fade-in zoom-in duration-300">
+        <div className="mb-3 flex items-center justify-between gap-2">
           <div>
-            <h2 className="text-xl font-bold text-text">New Delivery!</h2>
+            <span className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-bold ${jobMeta.tone}`}>
+              {jobMeta.badge}
+            </span>
+            <h2 className="mt-1 text-xl font-bold text-text">{jobMeta.heading}</h2>
             {offer.orderNumber ? (
               <p className="text-xs font-medium text-textMuted">Order {offer.orderNumber}</p>
             ) : null}
