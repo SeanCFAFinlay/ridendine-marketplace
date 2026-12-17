@@ -2,7 +2,7 @@
   "name": "RideNDine Chef & Kitchen Display",
   "short_name": "Chef App",
   "description": "Kitchen Order Display & Storefront Operations for RideNDine Partner Chefs",
-  "start_url": "/dashboard/kitchen",
+  "start_url": "/dashboard/kitchen?tablet=1",
   "scope": "/",
   "display": "standalone",
   "background_color": "#121212",

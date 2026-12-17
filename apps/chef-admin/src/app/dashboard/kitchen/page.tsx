@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   AlertTriangle,
   AlertCircle,
@@ -8,8 +8,12 @@ import {
   ChevronDown,
   ChevronUp,
   Check,
+  Maximize2,
+  Minimize2,
+  Type,
+  Sun,
 } from 'lucide-react';
-import { KitchenOrderQueue } from '@/components/kitchen/kitchen-order-queue';
+import { KitchenOrderQueue, type KitchenTextScale } from '@/components/kitchen/kitchen-order-queue';
 import { KitchenCommandHeader } from '@/components/kitchen/kitchen-command-header';
 import { ServiceControls } from '@/components/kitchen/service-controls';
 import { ChefAppQrModal } from '@/components/chef-app-qr-modal';
@@ -84,9 +88,10 @@ function PauseButton({
 }) {
   return (
     <button
+      type="button"
       onClick={onClick}
       disabled={loading}
-      className={`rounded-lg px-4 py-2 text-sm font-semibold transition-colors disabled:opacity-50 ${
+      className={`min-h-[44px] rounded-lg px-4 py-2 text-sm font-bold transition-colors disabled:opacity-50 ${
         isPaused
           ? 'bg-success text-white hover:bg-success/90'
           : 'bg-danger text-white hover:bg-danger/90'
@@ -114,39 +119,40 @@ function PrepPlanRow({
     >
       <td className="py-3 pr-3">
         <button
+          type="button"
           onClick={onToggle}
           disabled={!item.available}
           aria-label={isPrepped ? `Mark ${item.name} not prepped` : `Mark ${item.name} prepped`}
-          className={`flex h-5 w-5 flex-shrink-0 items-center justify-center rounded border transition-colors ${
+          className={`flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg border-2 transition-colors ${
             isPrepped
               ? 'border-success bg-success text-white'
-              : 'border-divider bg-white hover:border-primary'
+              : 'border-borderStrong bg-white hover:border-primary'
           }`}
         >
-          {isPrepped && <Check className="h-3 w-3" />}
+          {isPrepped && <Check className="h-5 w-5" />}
         </button>
       </td>
       <td className="py-3 pr-3">
-        <span className={`text-sm font-medium ${isPrepped ? 'line-through text-textMuted' : 'text-text'}`}>
+        <span className={`text-base font-semibold ${isPrepped ? 'line-through text-textMuted' : 'text-text'}`}>
           {item.name}
         </span>
         {!item.available && (
-          <span className="ml-2 rounded-full bg-dangerSoft px-1.5 py-0.5 text-[10px] font-bold text-danger">
+          <span className="ml-2 rounded-full bg-dangerSoft px-2 py-0.5 text-xs font-bold text-danger">
             Unavailable
           </span>
         )}
       </td>
-      <td className="py-3 pr-3 text-right">
-        <span className={`text-sm font-bold ${item.suggestedQty === 0 ? 'text-textMuted' : 'text-text'}`}>
+      <td className="py-3 pr-3 text-right tabular-nums">
+        <span className={`text-base font-bold ${item.suggestedQty === 0 ? 'text-textMuted' : 'text-text'}`}>
           {item.suggestedQty}
         </span>
         {item.available && (
-          <span className="ml-1 text-[10px] text-textSubtle">{BASIS_LABEL[item.basis]}</span>
+          <span className="ml-1.5 hidden text-xs text-textSubtle sm:inline">{BASIS_LABEL[item.basis]}</span>
         )}
       </td>
-      <td className="py-3 pr-3 text-right text-sm text-textMuted">{item.soldToday}</td>
-      <td className="py-3 pr-3 text-right text-sm text-textMuted">{item.dailyLimit ?? '-'}</td>
-      <td className="py-3 text-right text-sm text-textMuted">
+      <td className="py-3 pr-3 text-right text-base font-medium tabular-nums text-textMuted">{item.soldToday}</td>
+      <td className="hidden py-3 pr-3 text-right text-base tabular-nums text-textMuted md:table-cell">{item.dailyLimit ?? '-'}</td>
+      <td className="hidden py-3 text-right text-base tabular-nums text-textMuted md:table-cell">
         {item.prepTimeMinutes != null ? `${item.prepTimeMinutes}min` : '-'}
       </td>
     </tr>
@@ -158,35 +164,36 @@ function PrepBoardCard({ item }: { item: PrepBoardItem }) {
 
   return (
     <div className="rounded-xl border border-divider bg-white p-4 shadow-sm">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <span className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg bg-primarySoft text-lg font-bold text-primary">
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-3.5">
+          <span className="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-xl bg-primarySoft text-xl font-extrabold tabular-nums text-primary">
             {item.totalQty}
           </span>
-          <div>
-            <p className="font-semibold text-text">{item.name}</p>
-            <p className="text-xs text-textMuted">across {item.orderCount} order{item.orderCount === 1 ? '' : 's'}</p>
+          <div className="min-w-0">
+            <p className="truncate text-base font-bold text-text sm:text-lg">{item.name}</p>
+            <p className="text-sm text-textMuted">across {item.orderCount} order{item.orderCount === 1 ? '' : 's'}</p>
           </div>
         </div>
         <button
+          type="button"
           onClick={() => setExpanded((v) => !v)}
           aria-expanded={expanded}
           aria-label={expanded ? 'Collapse order details' : 'Expand order details'}
-          className="rounded-md p-1 text-textMuted hover:bg-surfaceMuted hover:text-text transition-colors"
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-border text-textMuted hover:bg-surfaceMuted hover:text-text transition-colors"
         >
-          {expanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+          {expanded ? <ChevronUp className="h-5 w-5" /> : <ChevronDown className="h-5 w-5" />}
         </button>
       </div>
 
       {expanded && (
-        <div className="mt-3 space-y-1.5 border-t border-divider pt-3">
+        <div className="mt-3 space-y-2 border-t border-divider pt-3">
           {item.orders.map((order) => (
-            <div key={order.shortId} className="flex items-start justify-between rounded-lg bg-surfaceMuted px-3 py-2">
-              <span className="text-xs font-mono text-textMuted">#{order.shortId}</span>
+            <div key={order.shortId} className="flex items-start justify-between gap-2 rounded-lg bg-surfaceMuted px-3.5 py-2.5">
+              <span className="text-sm font-mono font-semibold text-textMuted">#{order.shortId}</span>
               <div className="text-right">
-                <span className="text-xs font-semibold text-text">x{order.qty}</span>
+                <span className="text-sm font-bold text-text">x{order.qty}</span>
                 {order.specialInstructions && (
-                  <p className="text-[10px] text-textMuted">{order.specialInstructions}</p>
+                  <p className="mt-0.5 text-xs font-medium text-warning">{order.specialInstructions}</p>
                 )}
               </div>
             </div>
@@ -207,6 +214,82 @@ export default function KitchenPage() {
   const [error, setError] = useState(false);
   const [pausing, setPausing] = useState(false);
   const [prepped, setPrepped] = useState<Set<string>>(new Set());
+  const [tabletMode, setTabletMode] = useState(false);
+  const [wakeLockActive, setWakeLockActive] = useState(false);
+  const [textScale, setTextScale] = useState<KitchenTextScale>('normal');
+  const wakeLockRef = useRef<{ release: () => Promise<void> } | null>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const savedScale = localStorage.getItem('ridendine_kds_text_scale');
+    if (savedScale === 'large' || savedScale === 'normal') {
+      setTextScale(savedScale);
+    }
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('tablet') === '1' || params.get('kiosk') === '1') {
+      setTabletMode(true);
+    }
+  }, []);
+
+  // Keep kitchen tablet screen awake while Tablet Mode is active (Wake Lock API)
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !tabletMode) {
+      if (wakeLockRef.current) {
+        void wakeLockRef.current.release().catch(() => {});
+        wakeLockRef.current = null;
+      }
+      setWakeLockActive(false);
+      return;
+    }
+
+    let cancelled = false;
+    const nav = navigator as Navigator & {
+      wakeLock?: { request: (type: 'screen') => Promise<{ release: () => Promise<void> }> };
+    };
+
+    const requestLock = async () => {
+      if (!nav.wakeLock) return;
+      try {
+        const sentinel = await nav.wakeLock.request('screen');
+        if (cancelled) {
+          await sentinel.release();
+          return;
+        }
+        wakeLockRef.current = sentinel;
+        setWakeLockActive(true);
+      } catch {
+        setWakeLockActive(false);
+      }
+    };
+
+    void requestLock();
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void requestLock();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      cancelled = true;
+      document.removeEventListener('visibilitychange', handleVisibility);
+      if (wakeLockRef.current) {
+        void wakeLockRef.current.release().catch(() => {});
+        wakeLockRef.current = null;
+      }
+      setWakeLockActive(false);
+    };
+  }, [tabletMode]);
+
+  const toggleTextScale = () => {
+    setTextScale((prev) => {
+      const next: KitchenTextScale = prev === 'large' ? 'normal' : 'large';
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('ridendine_kds_text_scale', next);
+      }
+      return next;
+    });
+  };
 
   const fetchData = useCallback(async () => {
     try {
@@ -271,100 +354,235 @@ export default function KitchenPage() {
   const { load, metrics, prepPlan, prepBoard, service, tickets, storefrontId } = data;
   const isSlammed = load.level === 'slammed';
 
-  return (
-    <div className="space-y-6">
+  const alertsBlock = (
+    <>
       {/* Stale-data warning (re-fetch failed but prior data still shown) */}
       {error && (
-        <div className="flex items-center gap-2 rounded-lg bg-warningSoft px-4 py-2 text-sm text-warning">
-          <AlertTriangle className="h-4 w-4 flex-shrink-0" />
+        <div className="flex items-center gap-2 rounded-xl bg-warningSoft px-4 py-3 text-sm sm:text-base font-medium text-warning">
+          <AlertTriangle className="h-5 w-5 flex-shrink-0" />
           <span>Refresh failed - showing last known data.</span>
         </div>
       )}
 
       {/* Paused banner */}
       {service.isPaused && (
-        <div className="flex items-start gap-3 rounded-xl bg-dangerSoft px-5 py-4 text-danger">
+        <div className="flex items-start gap-3 rounded-xl border border-danger/30 bg-dangerSoft px-5 py-4 text-danger">
           <AlertCircle className="mt-0.5 h-5 w-5 flex-shrink-0" />
           <div>
-            <p className="font-semibold">New orders are paused</p>
-            <p className="text-sm opacity-80">Customers cannot check out until you resume.</p>
+            <p className="text-base font-bold">New orders are paused</p>
+            <p className="text-sm opacity-90">Customers cannot check out until you resume.</p>
           </div>
         </div>
       )}
 
       {/* Slammed nudge */}
       {isSlammed && !service.isPaused && (
-        <div className="flex items-start gap-3 rounded-xl bg-warningSoft px-5 py-4 text-warning">
+        <div className="flex items-start gap-3 rounded-xl border border-warning/30 bg-warningSoft px-5 py-4 text-warning">
           <AlertTriangle className="mt-0.5 h-5 w-5 flex-shrink-0" />
-          <p className="text-sm font-medium">
+          <p className="text-sm sm:text-base font-semibold">
             Kitchen is at capacity. Consider pausing new orders until you catch up.
           </p>
         </div>
       )}
+    </>
+  );
 
-      {/* Page header */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+  // Fullscreen Tablet KDS Mode — hides sidebar/admin chrome and gives 100% of the tablet screen to live orders
+  if (tabletMode) {
+    return (
+      <div className="fixed inset-0 z-modal flex flex-col overflow-y-auto bg-background p-2.5 sm:p-4">
+        <div className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col gap-2.5 sm:gap-4">
+          {/* Compact KDS Tablet Top Bar — sized for 7-inch (1024x600) and larger kitchen tablets */}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-divider bg-surface px-3 py-2 shadow-sm sm:rounded-2xl sm:px-4 sm:py-2.5">
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+              <h1 className="font-display text-base font-extrabold text-text sm:text-lg">Kitchen Display</h1>
+              <span className="rounded-full bg-warningSoft px-2.5 py-0.5 text-xs font-bold text-warning tabular-nums sm:text-sm">
+                New: {metrics.newWaiting}
+              </span>
+              <span className="rounded-full bg-infoSoft px-2.5 py-0.5 text-xs font-bold text-info tabular-nums sm:text-sm">
+                Prep: {metrics.inPrep}
+              </span>
+              <span className="rounded-full bg-successSoft px-2.5 py-0.5 text-xs font-bold text-success tabular-nums sm:text-sm">
+                Ready: {metrics.ready}
+              </span>
+              {metrics.late > 0 && (
+                <span className="rounded-full bg-dangerSoft px-2.5 py-0.5 text-xs font-bold text-danger tabular-nums sm:text-sm">
+                  Late: {metrics.late}
+                </span>
+              )}
+              {wakeLockActive && (
+                <span className="hidden items-center gap-1 rounded-full bg-surfaceMuted px-2 py-0.5 text-xs font-medium text-textMuted lg:inline-flex">
+                  <Sun className="h-3.5 w-3.5 text-warning" />
+                  Awake
+                </span>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+              <button
+                type="button"
+                onClick={toggleTextScale}
+                aria-pressed={textScale === 'large'}
+                className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition-colors sm:min-h-[44px] sm:text-sm ${
+                  textScale === 'large'
+                    ? 'border-primary bg-primarySoft text-primary'
+                    : 'border-border bg-surface text-text hover:bg-surfaceMuted'
+                }`}
+              >
+                <Type className="h-4 w-4" />
+                <span>{textScale === 'large' ? 'Large: ON' : 'Large Text'}</span>
+              </button>
+              <PauseButton
+                isPaused={service.isPaused}
+                loading={pausing}
+                onClick={togglePause}
+              />
+              <button
+                type="button"
+                onClick={fetchData}
+                aria-label="Refresh kitchen data"
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-semibold text-text hover:bg-surfaceMuted transition-colors sm:min-h-[44px] sm:text-sm"
+              >
+                <RefreshCw className="h-4 w-4" />
+                <span className="hidden md:inline">Refresh</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setTabletMode(false)}
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-borderStrong bg-surfaceMuted px-3 py-1.5 text-xs font-bold text-text hover:bg-surface transition-colors sm:min-h-[44px] sm:text-sm"
+              >
+                <Minimize2 className="h-4 w-4" />
+                <span>Menu</span>
+              </button>
+            </div>
+          </div>
+
+          {alertsBlock}
+
+          <div className="flex-1 rounded-xl border border-divider bg-white p-3 shadow-sm sm:rounded-2xl sm:p-4">
+            <KitchenOrderQueue
+              tickets={tickets ?? []}
+              storefrontId={storefrontId ?? ''}
+              textScale={textScale}
+              fullWidth
+            />
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      {alertsBlock}
+
+      {/* Page header — compact & touch-friendly for kitchen tablets */}
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-text">Kitchen Command</h1>
+          <h1 className="text-2xl font-bold text-text sm:text-3xl">Kitchen Command</h1>
           <p className="mt-1 text-sm text-textMuted">
-            Prep plan, live board, and service control for today's service.
+            Live order queue, prep plan, and service controls for today&apos;s service.
           </p>
         </div>
-        <div className="flex items-center gap-2 self-start sm:self-auto">
-          <ChefAppQrModal buttonText="📱 Mount Tablet (QR)" />
+        <div className="flex flex-wrap items-center gap-2">
           <button
+            type="button"
+            onClick={() => setTabletMode(true)}
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-bold text-white shadow-sm hover:bg-primaryHover transition-colors"
+          >
+            <Maximize2 className="h-4 w-4" />
+            <span>Tablet Display Mode</span>
+          </button>
+          <button
+            type="button"
+            onClick={toggleTextScale}
+            aria-pressed={textScale === 'large'}
+            className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border px-3.5 py-2 text-sm font-semibold transition-colors ${
+              textScale === 'large'
+                ? 'border-primary bg-primarySoft text-primary'
+                : 'border-border bg-surface text-text hover:bg-surfaceMuted'
+            }`}
+          >
+            <Type className="h-4 w-4" />
+            <span>{textScale === 'large' ? 'Large Text: ON' : 'Large Text'}</span>
+          </button>
+          <PauseButton
+            isPaused={service.isPaused}
+            loading={pausing}
+            onClick={togglePause}
+          />
+          <button
+            type="button"
             onClick={fetchData}
             aria-label="Refresh kitchen data"
-            className="flex items-center gap-2 rounded-lg bg-surfaceMuted px-3 py-2 text-sm font-medium text-textMuted transition-colors hover:text-text"
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-border bg-surface px-3.5 py-2 text-sm font-semibold text-textMuted transition-colors hover:bg-surfaceMuted hover:text-text"
           >
             <RefreshCw className="h-4 w-4" />
-            Refresh
+            <span>Refresh</span>
           </button>
+          <ChefAppQrModal buttonText="Mount Tablet (QR)" />
         </div>
       </div>
 
-      {/* Service control */}
-      <div className="flex items-center justify-end">
-        <PauseButton
-          isPaused={service.isPaused}
-          loading={pausing}
-          onClick={togglePause}
+      {/* Live Order Queue — front and center above the fold on tablets */}
+      <div className="rounded-2xl border border-divider bg-white p-4 sm:p-5 shadow-sm">
+        <KitchenOrderQueue
+          tickets={tickets ?? []}
+          storefrontId={storefrontId ?? ''}
+          textScale={textScale}
         />
       </div>
-
-      {/* Service state + close-of-day */}
-      <ServiceControls />
 
       {/* Command metrics header (real data only) */}
       <KitchenCommandHeader metrics={metrics} load={load} />
 
-      {/* Live Order Queue */}
-      <div className="rounded-2xl border border-divider bg-white p-5 shadow-sm">
-        <KitchenOrderQueue tickets={tickets ?? []} storefrontId={storefrontId ?? ''} />
+      {/* Service state + close-of-day */}
+      <ServiceControls />
+
+      {/* Live Prep Board */}
+      <div className="rounded-2xl border border-divider bg-white p-4 sm:p-5 shadow-sm">
+        <div className="mb-4">
+          <h2 className="text-lg font-bold text-text">Live Prep Board</h2>
+          <p className="mt-0.5 text-sm text-textMuted">
+            All active orders aggregated. Cook by item, not by ticket.
+          </p>
+        </div>
+
+        {prepBoard.length === 0 ? (
+          <p className="py-6 text-center text-base text-textMuted">
+            {load.activeCount === 0 ? 'No active orders right now.' : 'Nothing to prep.'}
+          </p>
+        ) : (
+          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+            {prepBoard.map((item) => (
+              <PrepBoardCard key={item.menuItemId} item={item} />
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Today's Prep Plan */}
-      <div className="rounded-2xl border border-divider bg-white p-5 shadow-sm">
+      <div className="rounded-2xl border border-divider bg-white p-4 sm:p-5 shadow-sm">
         <div className="mb-4">
-          <h2 className="font-bold text-text">Today's Prep Plan</h2>
-          <p className="mt-0.5 text-xs text-textMuted">
+          <h2 className="text-lg font-bold text-text">Today's Prep Plan</h2>
+          <p className="mt-0.5 text-sm text-textMuted">
             Suggested quantities based on same-weekday demand. Check off items as you prep.
           </p>
         </div>
 
         {prepPlan.length === 0 ? (
-          <p className="py-6 text-center text-sm text-textMuted">No menu items found.</p>
+          <p className="py-6 text-center text-base text-textMuted">No menu items found.</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full">
               <thead>
-                <tr className="border-b border-divider text-left text-xs font-medium uppercase tracking-wide text-textSubtle">
-                  <th className="pb-3 pr-3 w-8" />
+                <tr className="border-b border-divider text-left text-xs font-semibold uppercase tracking-wide text-textSubtle">
+                  <th className="pb-3 pr-3 w-12" />
                   <th className="pb-3 pr-3">Item</th>
                   <th className="pb-3 pr-3 text-right">Prep qty</th>
                   <th className="pb-3 pr-3 text-right">Sold</th>
-                  <th className="pb-3 pr-3 text-right">Limit</th>
-                  <th className="pb-3 text-right">Prep time</th>
+                  <th className="hidden pb-3 pr-3 text-right md:table-cell">Limit</th>
+                  <th className="hidden pb-3 text-right md:table-cell">Prep time</th>
                 </tr>
               </thead>
               <tbody>
@@ -378,28 +596,6 @@ export default function KitchenPage() {
                 ))}
               </tbody>
             </table>
-          </div>
-        )}
-      </div>
-
-      {/* Live Prep Board */}
-      <div className="rounded-2xl border border-divider bg-white p-5 shadow-sm">
-        <div className="mb-4">
-          <h2 className="font-bold text-text">Live Prep Board</h2>
-          <p className="mt-0.5 text-xs text-textMuted">
-            All active orders aggregated. Cook by item, not by ticket.
-          </p>
-        </div>
-
-        {prepBoard.length === 0 ? (
-          <p className="py-6 text-center text-sm text-textMuted">
-            {load.activeCount === 0 ? 'No active orders right now.' : 'Nothing to prep.'}
-          </p>
-        ) : (
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-            {prepBoard.map((item) => (
-              <PrepBoardCard key={item.menuItemId} item={item} />
-            ))}
           </div>
         )}
       </div>

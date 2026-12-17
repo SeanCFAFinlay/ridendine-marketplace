@@ -291,4 +291,19 @@ describe('KitchenOrderQueue', () => {
       expect(screen.getByRole('button', { name: 'Mark Ready' })).toBeInTheDocument();
     });
   });
+
+  it('supports tablet large-text scaling and full-width column layout', () => {
+    const { container } = render(
+      <KitchenOrderQueue
+        tickets={[ticket({ id: 'ord-tablet', status: 'pending', orderNumber: 'RD-777' })]}
+        storefrontId="sf-1"
+        textScale="large"
+        fullWidth
+      />
+    );
+
+    const orderNum = screen.getByText('#RD-777');
+    expect(orderNum.className).toContain('text-2xl');
+    expect(container.innerHTML).toContain('md:grid-cols-2 lg:grid-cols-3');
+  });
 });

@@ -70,7 +70,9 @@ export function PrepCountdown({
   status,
   large = false,
 }: PrepCountdownProps): React.ReactElement {
-  const sizeClass = large ? 'text-base font-bold' : 'text-sm font-medium';
+  const sizeClass = large
+    ? 'inline-flex shrink-0 items-center whitespace-nowrap rounded-lg px-2.5 py-1 text-base font-extrabold tabular-nums'
+    : 'inline-flex shrink-0 items-center whitespace-nowrap text-sm font-medium tabular-nums';
   const [now, setNow] = useState<number>(() => Date.now());
 
   // Memoized so it doesn't recompute on every 1-second interval tick.
@@ -96,13 +98,15 @@ export function PrepCountdown({
   if (target === null) {
     if (estimatedPrepMinutes != null) {
       return (
-        <span className={`${sizeClass} text-textMuted`}>
+        <span className={`${sizeClass} ${large ? 'bg-surfaceMuted ' : ''}text-textMuted`}>
           Prep ~{estimatedPrepMinutes}m
         </span>
       );
     }
     return (
-      <span className={`${sizeClass} text-textSubtle`}>No prep estimate</span>
+      <span className={`${sizeClass} ${large ? 'bg-surfaceMuted ' : ''}text-textSubtle`}>
+        No prep estimate
+      </span>
     );
   }
 
@@ -113,13 +117,13 @@ export function PrepCountdown({
 
   if (diffMs <= 0) {
     const overMin = Math.ceil(Math.abs(diffMs) / 60_000);
-    colorClass = 'text-danger';
+    colorClass = large ? 'bg-dangerSoft text-danger' : 'text-danger';
     label = `${overMin}m over`;
   } else if (diffMs <= AMBER_THRESHOLD_MS) {
-    colorClass = 'text-warning';
+    colorClass = large ? 'bg-warningSoft text-warning' : 'text-warning';
     label = `Ready in ${formatMs(diffMs)}`;
   } else {
-    colorClass = 'text-primary';
+    colorClass = large ? 'bg-primarySoft text-primary' : 'text-primary';
     label = `Ready in ${formatMs(diffMs)}`;
   }
 

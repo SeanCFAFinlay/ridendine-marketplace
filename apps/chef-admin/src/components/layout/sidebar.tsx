@@ -14,7 +14,7 @@ function NavLink({ item, active }: { item: NavItem; active: boolean }) {
         href={item.href}
         aria-current={active ? 'page' : undefined}
         className={cn(
-          'group relative flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors',
+          'group relative flex min-h-[42px] items-center gap-3 rounded-md px-3 py-2.5 text-sm font-medium transition-colors',
           active ? 'bg-primarySoft text-primary' : 'text-textMuted hover:bg-surfaceMuted hover:text-text',
         )}
       >
@@ -38,7 +38,7 @@ export function Sidebar({ isOwner = false }: { isOwner?: boolean }) {
   const isActive = (href: string) => isNavItemActive(pathname, href);
 
   return (
-    <aside className="hidden w-64 flex-shrink-0 flex-col border-r border-border bg-surface lg:flex">
+    <aside className="hidden w-56 flex-shrink-0 flex-col border-r border-border bg-surface lg:flex xl:w-64">
       {/* Logo */}
       <div className="flex h-16 items-center gap-3 border-b border-border px-5">
         <Link

@@ -76,9 +76,10 @@ export function ServiceControls({ initialState = 'open' }: { initialState?: Serv
             {STATES.map((s) => (
               <button
                 key={s.value}
+                type="button"
                 onClick={() => setServiceMode(s.value)}
                 disabled={setting !== null}
-                className={`rounded-lg px-3 py-2 text-sm font-semibold transition-colors disabled:opacity-50 ${
+                className={`min-h-[44px] rounded-lg px-4 py-2.5 text-sm font-bold transition-colors disabled:opacity-50 ${
                   state === s.value ? s.activeClass : 'bg-surfaceMuted text-textMuted hover:text-text'
                 }`}
               >

@@ -47,29 +47,38 @@ export function Header({ isOwner = false }: { isOwner?: boolean }) {
           </svg>
         </button>
 
-        {/* Logo for mobile */}
+        {/* Mobile / portrait-tablet logo + title */}
         <Link
           href="/dashboard"
-          className="inline-flex shrink-0 items-center rounded-sm focus-visible:outline-none focus-visible:shadow-focus lg:hidden"
+          className="inline-flex shrink-0 items-center gap-2 rounded-sm focus-visible:outline-none focus-visible:shadow-focus lg:hidden"
           aria-label="Chef dashboard — home"
         >
           <Logo height={28} variant="icon" />
+          <span className="hidden font-display text-base font-semibold text-text md:inline">
+            Chef Kitchen
+          </span>
         </Link>
 
-        {/* Desktop title + brand switcher */}
-        <div className="hidden min-w-0 items-center gap-3 lg:flex">
-          <h2 className="font-display text-lg font-semibold text-text">Chef Dashboard</h2>
-          <Badge tone="success">Online</Badge>
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-[#57BBFF]/40 bg-gradient-to-r from-[#57BBFF]/15 to-[#EE3985]/15 px-2.5 py-0.5 text-xs font-semibold text-[#0284c7] dark:text-[#57BBFF]">
+        {/* Desktop / landscape-tablet title + brand switcher */}
+        <div className="hidden min-w-0 flex-1 items-center gap-2.5 lg:flex xl:gap-3">
+          <h2 className="shrink-0 whitespace-nowrap font-display text-base font-semibold text-text xl:text-lg">
+            Chef Dashboard
+          </h2>
+          <Badge tone="success" className="shrink-0">Online</Badge>
+          <span className="hidden shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[#57BBFF]/40 bg-gradient-to-r from-[#57BBFF]/15 to-[#EE3985]/15 px-2.5 py-0.5 text-xs font-semibold text-[#0284c7] dark:text-[#57BBFF] xl:inline-flex">
             <span className="h-1.5 w-1.5 rounded-full bg-[#EE3985]" />
             cooco.app Partner
           </span>
-          <BrandSwitcher />
-          <ChefAppQrModal buttonText="📱 Tablet App (QR)" />
+          <div className="min-w-0">
+            <BrandSwitcher />
+          </div>
+          <ChefAppQrModal buttonText="Tablet App (QR)" />
         </div>
 
         <div className="flex max-w-[calc(100vw-7rem)] shrink-0 items-center gap-2 sm:gap-4 overflow-hidden lg:max-w-none">
-          <ChefAppQrModal variant="icon" />
+          <div className="lg:hidden">
+            <ChefAppQrModal variant="icon" />
+          </div>
           <div className="flex min-w-0 items-center gap-2 sm:gap-3">
             <Avatar
               src={user?.user_metadata?.avatar_url}
@@ -77,11 +86,11 @@ export function Header({ isOwner = false }: { isOwner?: boolean }) {
               fallback={user?.email?.slice(0, 2).toUpperCase() || 'C'}
               size="sm"
             />
-            <div className="hidden sm:block">
-              <p className="text-sm font-medium text-text">
+            <div className="hidden min-w-0 sm:block">
+              <p className="truncate text-sm font-medium text-text">
                 {user?.user_metadata?.display_name || user?.email?.split('@')[0] || 'Chef'}
               </p>
-              <p className="text-xs text-textMuted">{user?.email}</p>
+              <p className="hidden truncate text-xs text-textMuted xl:block">{user?.email}</p>
             </div>
           </div>
 
@@ -90,12 +99,12 @@ export function Header({ isOwner = false }: { isOwner?: boolean }) {
             onClick={handleSignOut}
             title="Sign out"
             aria-label="Sign out"
-            className="hidden items-center gap-2 rounded-md border border-border px-3 py-2 text-sm font-medium text-textMuted transition-colors hover:bg-surfaceMuted hover:text-danger focus-visible:outline-none focus-visible:shadow-focus sm:flex"
+            className="hidden min-h-[40px] shrink-0 items-center gap-2 rounded-md border border-border px-3 py-2 text-sm font-medium text-textMuted transition-colors hover:bg-surfaceMuted hover:text-danger focus-visible:outline-none focus-visible:shadow-focus sm:flex"
           >
             <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
             </svg>
-            <span className="hidden md:inline">Sign out</span>
+            <span className="hidden xl:inline">Sign out</span>
           </button>
         </div>
       </header>
@@ -236,7 +245,7 @@ function MobileNavList({
               onClick={onNavigate}
               aria-current={isActive ? 'page' : undefined}
               className={cn(
-                'flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors',
+                'flex min-h-[44px] items-center gap-3 rounded-lg px-3.5 py-2.5 text-base font-medium transition-colors',
                 isActive
                   ? 'bg-primarySoft text-primary'
                   : 'text-textMuted hover:bg-surfaceMuted hover:text-text',

@@ -111,16 +111,18 @@ export default function KitchenBoardPage() {
       )}
 
       {board && !loading && board.ticketCount > 0 && (
-        <div className="flex gap-4 overflow-x-auto pb-2">
+        <div className="flex snap-x snap-mandatory gap-4 overflow-x-auto pb-3">
           {board.stations
             .filter((s) => s.tickets.length > 0)
             .map((station) => (
-              <div key={station.stationId ?? 'unassigned'} className="w-80 flex-shrink-0">
-                <div className="mb-2 flex items-center justify-between px-1">
-                  <h2 className="text-sm font-semibold text-text">{station.name}</h2>
-                  <span className="text-xs text-textMuted">{station.tickets.length}</span>
+              <div key={station.stationId ?? 'unassigned'} className="w-[min(22rem,85vw)] flex-shrink-0 snap-start sm:w-96">
+                <div className="mb-2.5 flex items-center justify-between rounded-xl bg-surfaceMuted px-3.5 py-2.5">
+                  <h2 className="text-base font-bold text-text">{station.name}</h2>
+                  <span className="rounded-full bg-surface px-2.5 py-0.5 text-sm font-bold tabular-nums text-textMuted">
+                    {station.tickets.length}
+                  </span>
                 </div>
-                <div className="space-y-3">
+                <div className="space-y-3.5">
                   {station.tickets.map((t) => (
                     <TicketCard key={t.ticketId} ticket={t} />
                   ))}
@@ -138,33 +140,48 @@ function TicketCard({ ticket }: { ticket: BoardTicket }) {
   const due = minsUntil(ticket.dueAt);
   const late = due.endsWith('late');
   return (
-    <div className="rounded-lg border border-border bg-surface p-3" style={{ borderLeft: `3px solid ${ticket.brand.color}` }}>
-      <div className="flex items-center justify-between gap-2">
+    <div className="rounded-xl border border-border bg-surface p-4 shadow-sm" style={{ borderLeft: `4px solid ${ticket.brand.color}` }}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <span
-          className="inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium"
+          className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-bold"
           style={{ backgroundColor: `${ticket.brand.color}22`, color: ticket.brand.color }}
         >
           <span className="h-2 w-2 rounded-full" style={{ backgroundColor: ticket.brand.color }} />
           {ticket.brand.name}
         </span>
-        <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium capitalize ${tone}`}>{ticket.kitchenStatus}</span>
+        <span className={`rounded-full px-2.5 py-1 text-xs font-bold capitalize ${tone}`}>{ticket.kitchenStatus}</span>
       </div>
 
-      <div className="mt-2 flex items-center justify-between">
-        <span className="text-sm font-semibold text-text">#{ticket.orderNumber ?? ticket.orderId.slice(0, 6)}</span>
-        {due && <span className={`text-xs font-medium ${late ? 'text-danger' : 'text-textMuted'}`}>{due}</span>}
+      <div className="mt-2.5 flex items-center justify-between gap-2">
+        <span className="text-lg font-extrabold tabular-nums text-text">#{ticket.orderNumber ?? ticket.orderId.slice(0, 6)}</span>
+        {due && (
+          <span className={`rounded-md px-2 py-0.5 text-sm font-bold tabular-nums ${late ? 'bg-dangerSoft text-danger' : 'bg-surfaceMuted text-textMuted'}`}>
+            {due}
+          </span>
+        )}
       </div>
 
-      <ul className="mt-2 space-y-1">
+      <ul className="mt-3 space-y-2 border-t border-divider pt-2.5">
         {ticket.items.map((it, idx) => (
-          <li key={idx} className="text-sm text-text">
-            <span className="font-medium tabular-nums text-textMuted">{it.qty}×</span> {it.name}
-            {it.allergenFlags.length > 0 && (
-              <span className="ml-1.5 rounded bg-dangerSoft px-1 py-0.5 text-[10px] font-medium text-danger">
-                {it.allergenFlags.join(', ')}
+          <li key={idx} className="text-base leading-snug text-text">
+            <div className="flex items-start gap-2">
+              <span className="inline-flex min-w-[2rem] shrink-0 items-center justify-center rounded bg-primarySoft px-1.5 py-0.5 text-sm font-extrabold tabular-nums text-primary">
+                {it.qty}×
               </span>
+              <span className="font-semibold break-words">{it.name}</span>
+            </div>
+            {it.allergenFlags.length > 0 && (
+              <div className="mt-1 pl-10">
+                <span className="inline-block rounded bg-dangerSoft px-2 py-0.5 text-xs font-bold text-danger">
+                  {it.allergenFlags.join(', ')}
+                </span>
+              </div>
             )}
-            {it.specialInstructions && <div className="pl-5 text-xs italic text-textMuted">{it.specialInstructions}</div>}
+            {it.specialInstructions && (
+              <div className="mt-1 pl-10 text-sm font-medium italic text-warning">
+                {it.specialInstructions}
+              </div>
+            )}
           </li>
         ))}
       </ul>

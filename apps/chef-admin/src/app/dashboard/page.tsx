@@ -592,19 +592,23 @@ export default async function DashboardPage() {
             </p>
           </div>
           <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap xl:justify-end">
-            <Link href="/dashboard/orders" className="inline-flex items-center justify-center rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-primaryHover">
+            <Link href="/dashboard/kitchen" className="inline-flex min-h-[44px] items-center justify-center rounded-lg bg-primary px-4 py-2 text-sm font-bold text-white hover:bg-primaryHover">
+              <Flame className="mr-2 h-4 w-4" />
+              Live Kitchen
+            </Link>
+            <Link href="/dashboard/orders" className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-border px-4 py-2 text-sm font-semibold text-text hover:border-primary/40">
               <BellRing className="mr-2 h-4 w-4" />
               Orders
             </Link>
-            <Link href="/dashboard/menu" className="inline-flex items-center justify-center rounded-lg border border-border px-4 py-2 text-sm font-semibold text-text hover:border-primary/40">
+            <Link href="/dashboard/menu" className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-border px-4 py-2 text-sm font-semibold text-text hover:border-primary/40">
               <Plus className="mr-2 h-4 w-4" />
               Menu item
             </Link>
-            <Link href="/dashboard/availability" className="inline-flex items-center justify-center rounded-lg border border-border px-4 py-2 text-sm font-semibold text-text hover:border-primary/40">
+            <Link href="/dashboard/availability" className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-border px-4 py-2 text-sm font-semibold text-text hover:border-primary/40">
               <CalendarClock className="mr-2 h-4 w-4" />
               Hours
             </Link>
-            <Link href={`${WEB_BASE_URL}/chefs/${storefront.slug}`} className="inline-flex items-center justify-center rounded-lg border border-border px-4 py-2 text-sm font-semibold text-text hover:border-primary/40">
+            <Link href={`${WEB_BASE_URL}/chefs/${storefront.slug}`} className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-border px-4 py-2 text-sm font-semibold text-text hover:border-primary/40">
               <Eye className="mr-2 h-4 w-4" />
               Preview
             </Link>
