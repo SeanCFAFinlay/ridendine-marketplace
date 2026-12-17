@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Printer, Volume2 } from 'lucide-react';
+import { BellRing, Printer, Volume2, VolumeX } from 'lucide-react';
 import { Badge, Button, LiveIndicator } from '@ridendine/ui';
 import type { LiveIndicatorStatus } from '@ridendine/ui';
 import { KITCHEN_NEXT_TRANSITION, KITCHEN_REJECT_TRANSITION } from '@ridendine/utils';
@@ -255,6 +255,16 @@ function printThermalTicket(ticket: KitchenTicket) {
 // Ticket card
 // ---------------------------------------------------------------------------
 
+function formatPlacedTime(iso: string): string {
+  try {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  } catch {
+    return '';
+  }
+}
+
 export type KitchenTextScale = 'normal' | 'large';
 
 interface TicketCardProps {
@@ -283,15 +293,22 @@ function TicketCard({ ticket, accent, isInFlight, textScale, onAction }: TicketC
           >
             #{ticket.orderNumber}
           </span>
-          {ticket.customerName && (
-            <p
-              className={`mt-1 truncate font-medium text-textMuted ${
-                isLarge ? 'text-base sm:text-lg' : 'text-sm sm:text-base'
-              }`}
-            >
-              {ticket.customerName}
-            </p>
-          )}
+          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+            {ticket.customerName && (
+              <p
+                className={`truncate font-medium text-textMuted ${
+                  isLarge ? 'text-base sm:text-lg' : 'text-sm sm:text-base'
+                }`}
+              >
+                {ticket.customerName}
+              </p>
+            )}
+            {formatPlacedTime(ticket.createdAt) && (
+              <span className="text-xs font-medium text-textSubtle tabular-nums">
+                • {formatPlacedTime(ticket.createdAt)}
+              </span>
+            )}
+          </div>
         </div>
         <PrepCountdown
           estimatedReadyAt={ticket.estimatedReadyAt}
@@ -445,6 +462,7 @@ export function KitchenOrderQueue({
 }: KitchenOrderQueueProps) {
   const [queue, setQueue] = useState<KitchenTicket[]>(() => sortTickets(tickets));
   const [newCount, setNewCount] = useState(0);
+  const [alarmMuted, setAlarmMuted] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [realtimeStatus, setRealtimeStatus] = useState<LiveIndicatorStatus>('connecting');
   const [autoPrint, setAutoPrint] = useState(() => {
@@ -537,6 +555,7 @@ export function KitchenOrderQueue({
     (order: RealtimeOrder) => {
       if (!notifiedIds.current.has(order.id)) {
         notifiedIds.current.add(order.id);
+        setAlarmMuted(false);
         playNewOrderChime();
         setNewCount((c) => c + 1);
       }
@@ -605,9 +624,42 @@ export function KitchenOrderQueue({
 
   const [mobileColumn, setMobileColumn] = useState<'all' | ColumnKey>('all');
   const totalActive = queue.length;
+  const pendingCount = queue.filter((t) => t.status === 'pending').length;
+
+  // Repeating loud kitchen alarm every 10s while unaccepted orders wait
+  useEffect(() => {
+    if (pendingCount === 0 || alarmMuted) return;
+    const id = setInterval(() => {
+      playNewOrderChime();
+    }, 10_000);
+    return () => clearInterval(id);
+  }, [pendingCount, alarmMuted]);
 
   return (
     <div className="flex flex-col gap-4">
+      {/* Repeating unaccepted order alarm banner */}
+      {pendingCount > 0 && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border-2 border-primary bg-primarySoft px-4 py-3 shadow-sm"
+        >
+          <div className="flex items-center gap-2.5">
+            <BellRing className="h-5 w-5 shrink-0 animate-bounce text-primary" />
+            <span className="text-base font-extrabold text-primary">
+              {pendingCount} New Order{pendingCount === 1 ? '' : 's'} Waiting — Tap Accept
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setAlarmMuted((m) => !m)}
+            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-primary/30 bg-white px-3.5 py-1.5 text-sm font-bold text-primary hover:bg-primarySoft transition-colors"
+          >
+            {alarmMuted ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+            <span>{alarmMuted ? 'Unmute Alarm' : 'Mute Alarm'}</span>
+          </button>
+        </div>
+      )}
+
       {/* Action error banner */}
       {actionError && (
         <div className="flex items-center justify-between gap-2 rounded-lg bg-dangerSoft px-4 py-2 text-sm text-danger">

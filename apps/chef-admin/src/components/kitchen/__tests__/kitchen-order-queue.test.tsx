@@ -306,4 +306,29 @@ describe('KitchenOrderQueue', () => {
     expect(orderNum.className).toContain('text-2xl');
     expect(container.innerHTML).toContain('min-[820px]:grid-cols-3');
   });
+
+  it('repeats the order chime every 10s while pending orders exist and can be muted', () => {
+    const { playNewOrderChime } = require('@/lib/sound') as { playNewOrderChime: jest.Mock };
+
+    render(
+      <KitchenOrderQueue
+        tickets={[ticket({ id: 'ord-alarm', status: 'pending', orderNumber: 'RD-888' })]}
+        storefrontId="sf-1"
+      />
+    );
+
+    expect(screen.getByRole('alert')).toHaveTextContent(/1 New Order Waiting/i);
+
+    act(() => {
+      jest.advanceTimersByTime(10_000);
+    });
+    expect(playNewOrderChime).toHaveBeenCalledTimes(1);
+
+    // Mute alarm stops subsequent chimes
+    fireEvent.click(screen.getByRole('button', { name: /Mute Alarm/i }));
+    act(() => {
+      jest.advanceTimersByTime(20_000);
+    });
+    expect(playNewOrderChime).toHaveBeenCalledTimes(1);
+  });
 });

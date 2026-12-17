@@ -19,6 +19,11 @@ import {
   SlidersHorizontal,
   UtensilsCrossed,
   History,
+  BatteryCharging,
+  Battery,
+  Wifi,
+  WifiOff,
+  Clock,
 } from 'lucide-react';
 import { KitchenOrderQueue, type KitchenTextScale } from '@/components/kitchen/kitchen-order-queue';
 import { KitchenCommandHeader } from '@/components/kitchen/kitchen-command-header';
@@ -215,6 +220,21 @@ function PrepBoardCard({ item }: { item: PrepBoardItem }) {
 // Main page
 // ============================================================
 
+interface TabletDeviceStatus {
+  batteryPct?: number;
+  isCharging?: boolean;
+  isOnline?: boolean;
+  appVersion?: string;
+}
+
+function todayPrepKey(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `ridendine_prep_plan_${y}-${m}-${d}`;
+}
+
 export default function KitchenPage() {
   const [data, setData] = useState<OverviewPayload | null>(null);
   const [loading, setLoading] = useState(true);
@@ -225,6 +245,8 @@ export default function KitchenPage() {
   const [tabletTab, setTabletTab] = useState<'orders' | 'board' | 'prep' | 'controls'>('orders');
   const [wakeLockActive, setWakeLockActive] = useState(false);
   const [textScale, setTextScale] = useState<KitchenTextScale>('normal');
+  const [clockStr, setClockStr] = useState('');
+  const [deviceStatus, setDeviceStatus] = useState<TabletDeviceStatus>({ isOnline: true });
   const wakeLockRef = useRef<{ release: () => Promise<void> } | null>(null);
 
   useEffect(() => {
@@ -233,6 +255,19 @@ export default function KitchenPage() {
     if (savedScale === 'large' || savedScale === 'normal') {
       setTextScale(savedScale);
     }
+    // Restore today's persisted Prep Plan checkoffs
+    try {
+      const savedPrep = localStorage.getItem(todayPrepKey());
+      if (savedPrep) {
+        const parsed = JSON.parse(savedPrep);
+        if (Array.isArray(parsed)) {
+          setPrepped(new Set(parsed.filter((v): v is string => typeof v === 'string')));
+        }
+      }
+    } catch {
+      // ignore invalid storage
+    }
+
     const params = new URLSearchParams(window.location.search);
     const hasNativeApp = Boolean(
       (window as unknown as { RideNDineAndroid?: unknown }).RideNDineAndroid
@@ -240,6 +275,53 @@ export default function KitchenPage() {
     if (hasNativeApp || params.get('tablet') === '1' || params.get('kiosk') === '1') {
       setTabletMode(true);
     }
+  }, []);
+
+  // Live clock + Android tablet battery / Wi-Fi telemetry
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    const updateClock = () => {
+      setClockStr(new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }));
+    };
+    const pollDevice = () => {
+      try {
+        const bridge = (
+          window as unknown as { RideNDineAndroid?: { getDeviceStatus?: () => string } }
+        ).RideNDineAndroid;
+        if (bridge?.getDeviceStatus) {
+          const parsed = JSON.parse(bridge.getDeviceStatus()) as TabletDeviceStatus;
+          setDeviceStatus(parsed);
+          return;
+        }
+      } catch {
+        // fallback to browser online flag
+      }
+      setDeviceStatus((prev) => ({ ...prev, isOnline: navigator.onLine }));
+    };
+
+    updateClock();
+    pollDevice();
+    const clockTimer = setInterval(updateClock, 15_000);
+    const deviceTimer = setInterval(pollDevice, 30_000);
+    const onOnline = () => setDeviceStatus((prev) => ({ ...prev, isOnline: true }));
+    const onOffline = () => setDeviceStatus((prev) => ({ ...prev, isOnline: false }));
+    const onNativeDevice = (e: Event) => {
+      const detail = (e as CustomEvent<TabletDeviceStatus>).detail;
+      if (detail) setDeviceStatus(detail);
+    };
+
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    window.addEventListener('ridendine:device', onNativeDevice);
+
+    return () => {
+      clearInterval(clockTimer);
+      clearInterval(deviceTimer);
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+      window.removeEventListener('ridendine:device', onNativeDevice);
+    };
   }, []);
 
   // Keep kitchen tablet screen awake while Tablet Mode is active (Wake Lock API)
@@ -348,6 +430,13 @@ export default function KitchenPage() {
       const next = new Set(prev);
       if (next.has(itemId)) next.delete(itemId);
       else next.add(itemId);
+      if (typeof window !== 'undefined') {
+        try {
+          localStorage.setItem(todayPrepKey(), JSON.stringify(Array.from(next)));
+        } catch {
+          // ignore quota error
+        }
+      }
       return next;
     });
   };
@@ -422,11 +511,38 @@ export default function KitchenPage() {
                 </span>
               )}
               {wakeLockActive && (
-                <span className="hidden items-center gap-1 rounded-full bg-surfaceMuted px-2 py-0.5 text-xs font-medium text-textMuted lg:inline-flex">
+                <span className="hidden items-center gap-1 rounded-full bg-surfaceMuted px-2 py-0.5 text-xs font-medium text-textMuted xl:inline-flex">
                   <Sun className="h-3.5 w-3.5 text-warning" />
                   Awake
                 </span>
               )}
+              <div className="flex items-center gap-1.5 rounded-full border border-divider bg-surfaceMuted px-2.5 py-0.5 text-xs font-semibold text-textMuted tabular-nums">
+                {deviceStatus.isOnline === false ? (
+                  <WifiOff className="h-3.5 w-3.5 text-danger" />
+                ) : (
+                  <Wifi className="h-3.5 w-3.5 text-success" />
+                )}
+                {typeof deviceStatus.batteryPct === 'number' && deviceStatus.batteryPct >= 0 && (
+                  <span className="inline-flex items-center gap-0.5">
+                    {deviceStatus.isCharging ? (
+                      <BatteryCharging className="h-3.5 w-3.5 text-success" />
+                    ) : (
+                      <Battery
+                        className={`h-3.5 w-3.5 ${
+                          deviceStatus.batteryPct <= 20 ? 'text-danger' : 'text-textMuted'
+                        }`}
+                      />
+                    )}
+                    <span>{deviceStatus.batteryPct}%</span>
+                  </span>
+                )}
+                {clockStr && (
+                  <span className="inline-flex items-center gap-0.5">
+                    <Clock className="h-3 w-3" />
+                    <span>{clockStr}</span>
+                  </span>
+                )}
+              </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
