@@ -491,22 +491,24 @@ export default function KitchenPage() {
   if (tabletMode) {
     return (
       <div className="fixed inset-0 z-modal flex flex-col overflow-hidden bg-background">
-        {/* Compact KDS Tablet Top Bar — sized for 7-inch (1024x600) and larger kitchen tablets */}
-        <div className="shrink-0 border-b border-divider bg-surface px-3 py-2 shadow-sm sm:px-4">
-          <div className="mx-auto flex w-full max-w-[1600px] flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-              <h1 className="font-display text-base font-extrabold text-text sm:text-lg">Kitchen Display</h1>
-              <span className="rounded-full bg-warningSoft px-2.5 py-0.5 text-xs font-bold text-warning tabular-nums sm:text-sm">
+        {/* Compact single-row KDS Tablet Top Bar — fits 7-inch (1024x600) landscape cleanly */}
+        <div className="shrink-0 border-b border-divider bg-surface px-2.5 py-1.5 shadow-sm sm:px-3.5">
+          <div className="mx-auto flex w-full max-w-[1600px] items-center justify-between gap-1.5 overflow-x-auto">
+            <div className="flex shrink-0 items-center gap-1.5">
+              <h1 className="whitespace-nowrap font-display text-sm font-extrabold text-text sm:text-base">
+                Kitchen
+              </h1>
+              <span className="whitespace-nowrap rounded-full bg-warningSoft px-2 py-0.5 text-xs font-bold text-warning tabular-nums">
                 New: {metrics.newWaiting}
               </span>
-              <span className="rounded-full bg-infoSoft px-2.5 py-0.5 text-xs font-bold text-info tabular-nums sm:text-sm">
+              <span className="whitespace-nowrap rounded-full bg-infoSoft px-2 py-0.5 text-xs font-bold text-info tabular-nums">
                 Prep: {metrics.inPrep}
               </span>
-              <span className="rounded-full bg-successSoft px-2.5 py-0.5 text-xs font-bold text-success tabular-nums sm:text-sm">
+              <span className="whitespace-nowrap rounded-full bg-successSoft px-2 py-0.5 text-xs font-bold text-success tabular-nums">
                 Ready: {metrics.ready}
               </span>
               {metrics.late > 0 && (
-                <span className="rounded-full bg-dangerSoft px-2.5 py-0.5 text-xs font-bold text-danger tabular-nums sm:text-sm">
+                <span className="whitespace-nowrap rounded-full bg-dangerSoft px-2 py-0.5 text-xs font-bold text-danger tabular-nums">
                   Late: {metrics.late}
                 </span>
               )}
@@ -516,7 +518,7 @@ export default function KitchenPage() {
                   Awake
                 </span>
               )}
-              <div className="flex items-center gap-1.5 rounded-full border border-divider bg-surfaceMuted px-2.5 py-0.5 text-xs font-semibold text-textMuted tabular-nums">
+              <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-divider bg-surfaceMuted px-2 py-0.5 text-xs font-semibold text-textMuted tabular-nums">
                 {deviceStatus.isOnline === false ? (
                   <WifiOff className="h-3.5 w-3.5 text-danger" />
                 ) : (
@@ -545,41 +547,50 @@ export default function KitchenPage() {
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+            <div className="flex shrink-0 items-center gap-1.5">
               <button
                 type="button"
                 onClick={toggleTextScale}
                 aria-pressed={textScale === 'large'}
-                className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition-colors sm:min-h-[42px] sm:text-sm ${
+                title={textScale === 'large' ? 'Large Text: ON' : 'Toggle Large Text'}
+                className={`inline-flex min-h-[38px] items-center gap-1 whitespace-nowrap rounded-lg border px-2.5 py-1 text-xs font-bold transition-colors ${
                   textScale === 'large'
                     ? 'border-primary bg-primarySoft text-primary'
                     : 'border-border bg-surface text-text hover:bg-surfaceMuted'
                 }`}
               >
                 <Type className="h-4 w-4" />
-                <span>{textScale === 'large' ? 'Large: ON' : 'Large Text'}</span>
+                <span>{textScale === 'large' ? 'A+ ON' : 'A+'}</span>
               </button>
-              <PauseButton
-                isPaused={service.isPaused}
-                loading={pausing}
+              <button
+                type="button"
                 onClick={togglePause}
-              />
+                disabled={pausing}
+                className={`min-h-[38px] whitespace-nowrap rounded-lg px-3 py-1 text-xs font-bold transition-colors disabled:opacity-50 ${
+                  service.isPaused
+                    ? 'bg-success text-white hover:bg-success/90'
+                    : 'bg-danger text-white hover:bg-danger/90'
+                }`}
+              >
+                {pausing ? '...' : service.isPaused ? 'Resume' : 'Pause'}
+              </button>
               <button
                 type="button"
                 onClick={fetchData}
                 aria-label="Refresh kitchen data"
-                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-semibold text-text hover:bg-surfaceMuted transition-colors sm:min-h-[42px] sm:text-sm"
+                title="Refresh kitchen data"
+                className="inline-flex min-h-[38px] min-w-[38px] items-center justify-center gap-1 rounded-lg border border-border bg-surface px-2.5 py-1 text-xs font-semibold text-text hover:bg-surfaceMuted transition-colors"
               >
                 <RefreshCw className="h-4 w-4" />
-                <span className="hidden md:inline">Refresh</span>
+                <span className="hidden xl:inline">Refresh</span>
               </button>
               <button
                 type="button"
                 onClick={() => setTabletMode(false)}
-                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-borderStrong bg-surfaceMuted px-3 py-1.5 text-xs font-bold text-text hover:bg-surface transition-colors sm:min-h-[42px] sm:text-sm"
+                className="inline-flex min-h-[38px] items-center gap-1 whitespace-nowrap rounded-lg border border-borderStrong bg-surfaceMuted px-2.5 py-1 text-xs font-bold text-text hover:bg-surface transition-colors"
               >
                 <Minimize2 className="h-4 w-4" />
-                <span>Dashboard</span>
+                <span className="hidden lg:inline">Dashboard</span>
               </button>
             </div>
           </div>
