@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
+import Link from 'next/link';
 import {
   AlertTriangle,
   AlertCircle,
@@ -12,6 +13,12 @@ import {
   Minimize2,
   Type,
   Sun,
+  Flame,
+  ClipboardList,
+  Layers,
+  SlidersHorizontal,
+  UtensilsCrossed,
+  History,
 } from 'lucide-react';
 import { KitchenOrderQueue, type KitchenTextScale } from '@/components/kitchen/kitchen-order-queue';
 import { KitchenCommandHeader } from '@/components/kitchen/kitchen-command-header';
@@ -215,6 +222,7 @@ export default function KitchenPage() {
   const [pausing, setPausing] = useState(false);
   const [prepped, setPrepped] = useState<Set<string>>(new Set());
   const [tabletMode, setTabletMode] = useState(false);
+  const [tabletTab, setTabletTab] = useState<'orders' | 'board' | 'prep' | 'controls'>('orders');
   const [wakeLockActive, setWakeLockActive] = useState(false);
   const [textScale, setTextScale] = useState<KitchenTextScale>('normal');
   const wakeLockRef = useRef<{ release: () => Promise<void> } | null>(null);
@@ -226,7 +234,10 @@ export default function KitchenPage() {
       setTextScale(savedScale);
     }
     const params = new URLSearchParams(window.location.search);
-    if (params.get('tablet') === '1' || params.get('kiosk') === '1') {
+    const hasNativeApp = Boolean(
+      (window as unknown as { RideNDineAndroid?: unknown }).RideNDineAndroid
+    );
+    if (hasNativeApp || params.get('tablet') === '1' || params.get('kiosk') === '1') {
       setTabletMode(true);
     }
   }, []);
@@ -387,13 +398,13 @@ export default function KitchenPage() {
     </>
   );
 
-  // Fullscreen Tablet KDS Mode — hides sidebar/admin chrome and gives 100% of the tablet screen to live orders
+  // Fullscreen Tablet KDS Mode — dedicated kitchen tablet app experience with built-in tab navigation
   if (tabletMode) {
     return (
-      <div className="fixed inset-0 z-modal flex flex-col overflow-y-auto bg-background p-2.5 sm:p-4">
-        <div className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col gap-2.5 sm:gap-4">
-          {/* Compact KDS Tablet Top Bar — sized for 7-inch (1024x600) and larger kitchen tablets */}
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-divider bg-surface px-3 py-2 shadow-sm sm:rounded-2xl sm:px-4 sm:py-2.5">
+      <div className="fixed inset-0 z-modal flex flex-col overflow-hidden bg-background">
+        {/* Compact KDS Tablet Top Bar — sized for 7-inch (1024x600) and larger kitchen tablets */}
+        <div className="shrink-0 border-b border-divider bg-surface px-3 py-2 shadow-sm sm:px-4">
+          <div className="mx-auto flex w-full max-w-[1600px] flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
               <h1 className="font-display text-base font-extrabold text-text sm:text-lg">Kitchen Display</h1>
               <span className="rounded-full bg-warningSoft px-2.5 py-0.5 text-xs font-bold text-warning tabular-nums sm:text-sm">
@@ -423,7 +434,7 @@ export default function KitchenPage() {
                 type="button"
                 onClick={toggleTextScale}
                 aria-pressed={textScale === 'large'}
-                className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition-colors sm:min-h-[44px] sm:text-sm ${
+                className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition-colors sm:min-h-[42px] sm:text-sm ${
                   textScale === 'large'
                     ? 'border-primary bg-primarySoft text-primary'
                     : 'border-border bg-surface text-text hover:bg-surfaceMuted'
@@ -441,7 +452,7 @@ export default function KitchenPage() {
                 type="button"
                 onClick={fetchData}
                 aria-label="Refresh kitchen data"
-                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-semibold text-text hover:bg-surfaceMuted transition-colors sm:min-h-[44px] sm:text-sm"
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-semibold text-text hover:bg-surfaceMuted transition-colors sm:min-h-[42px] sm:text-sm"
               >
                 <RefreshCw className="h-4 w-4" />
                 <span className="hidden md:inline">Refresh</span>
@@ -449,25 +460,167 @@ export default function KitchenPage() {
               <button
                 type="button"
                 onClick={() => setTabletMode(false)}
-                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-borderStrong bg-surfaceMuted px-3 py-1.5 text-xs font-bold text-text hover:bg-surface transition-colors sm:min-h-[44px] sm:text-sm"
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-borderStrong bg-surfaceMuted px-3 py-1.5 text-xs font-bold text-text hover:bg-surface transition-colors sm:min-h-[42px] sm:text-sm"
               >
                 <Minimize2 className="h-4 w-4" />
-                <span>Menu</span>
+                <span>Dashboard</span>
               </button>
             </div>
           </div>
+        </div>
 
-          {alertsBlock}
+        {/* Scrollable Content Area */}
+        <div className="flex-1 overflow-y-auto p-2.5 sm:p-4">
+          <div className="mx-auto flex w-full max-w-[1600px] flex-col gap-3">
+            {alertsBlock}
 
-          <div className="flex-1 rounded-xl border border-divider bg-white p-3 shadow-sm sm:rounded-2xl sm:p-4">
-            <KitchenOrderQueue
-              tickets={tickets ?? []}
-              storefrontId={storefrontId ?? ''}
-              textScale={textScale}
-              fullWidth
-            />
+            {tabletTab === 'orders' && (
+              <div className="rounded-xl border border-divider bg-white p-3 shadow-sm sm:rounded-2xl sm:p-4">
+                <KitchenOrderQueue
+                  tickets={tickets ?? []}
+                  storefrontId={storefrontId ?? ''}
+                  textScale={textScale}
+                  fullWidth
+                />
+              </div>
+            )}
+
+            {tabletTab === 'board' && (
+              <div className="rounded-xl border border-divider bg-white p-4 shadow-sm sm:rounded-2xl">
+                <div className="mb-3">
+                  <h2 className="text-lg font-bold text-text">Live Prep Board</h2>
+                  <p className="text-sm text-textMuted">All active orders aggregated by dish.</p>
+                </div>
+                {prepBoard.length === 0 ? (
+                  <p className="py-10 text-center text-base text-textMuted">
+                    {load.activeCount === 0 ? 'No active orders right now.' : 'Nothing to prep.'}
+                  </p>
+                ) : (
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    {prepBoard.map((item) => (
+                      <PrepBoardCard key={item.menuItemId} item={item} />
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {tabletTab === 'prep' && (
+              <div className="rounded-xl border border-divider bg-white p-4 shadow-sm sm:rounded-2xl">
+                <div className="mb-3">
+                  <h2 className="text-lg font-bold text-text">Today&apos;s Prep Plan</h2>
+                  <p className="text-sm text-textMuted">Check off items as you prep them.</p>
+                </div>
+                {prepPlan.length === 0 ? (
+                  <p className="py-10 text-center text-base text-textMuted">No menu items found.</p>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full">
+                      <thead>
+                        <tr className="border-b border-divider text-left text-xs font-semibold uppercase tracking-wide text-textSubtle">
+                          <th className="pb-3 pr-3 w-12" />
+                          <th className="pb-3 pr-3">Item</th>
+                          <th className="pb-3 pr-3 text-right">Prep qty</th>
+                          <th className="pb-3 pr-3 text-right">Sold</th>
+                          <th className="hidden pb-3 pr-3 text-right md:table-cell">Limit</th>
+                          <th className="hidden pb-3 text-right md:table-cell">Prep time</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {prepPlan.map((item) => (
+                          <PrepPlanRow
+                            key={item.id}
+                            item={item}
+                            isPrepped={prepped.has(item.id)}
+                            onToggle={() => togglePrepped(item.id)}
+                          />
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {tabletTab === 'controls' && (
+              <div className="space-y-4">
+                <ServiceControls />
+                <KitchenCommandHeader metrics={metrics} load={load} />
+              </div>
+            )}
           </div>
         </div>
+
+        {/* Native-Style Kitchen Tablet Bottom Tab Bar */}
+        <nav
+          aria-label="Kitchen tablet navigation"
+          className="shrink-0 border-t border-divider bg-surface px-2 py-1.5 shadow-[0_-2px_10px_rgba(0,0,0,0.06)]"
+        >
+          <div className="mx-auto grid max-w-[1600px] grid-cols-6 gap-1.5">
+            <button
+              type="button"
+              onClick={() => setTabletTab('orders')}
+              className={`flex min-h-[46px] items-center justify-center gap-1.5 rounded-xl px-2 py-1.5 text-xs font-bold transition-colors sm:text-sm ${
+                tabletTab === 'orders'
+                  ? 'bg-primary text-white shadow-sm'
+                  : 'text-textMuted hover:bg-surfaceMuted hover:text-text'
+              }`}
+            >
+              <Flame className="h-4 w-4 shrink-0" />
+              <span className="truncate">Live ({tickets.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setTabletTab('board')}
+              className={`flex min-h-[46px] items-center justify-center gap-1.5 rounded-xl px-2 py-1.5 text-xs font-bold transition-colors sm:text-sm ${
+                tabletTab === 'board'
+                  ? 'bg-primary text-white shadow-sm'
+                  : 'text-textMuted hover:bg-surfaceMuted hover:text-text'
+              }`}
+            >
+              <Layers className="h-4 w-4 shrink-0" />
+              <span className="truncate">Prep Board</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setTabletTab('prep')}
+              className={`flex min-h-[46px] items-center justify-center gap-1.5 rounded-xl px-2 py-1.5 text-xs font-bold transition-colors sm:text-sm ${
+                tabletTab === 'prep'
+                  ? 'bg-primary text-white shadow-sm'
+                  : 'text-textMuted hover:bg-surfaceMuted hover:text-text'
+              }`}
+            >
+              <ClipboardList className="h-4 w-4 shrink-0" />
+              <span className="truncate">Prep Plan</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setTabletTab('controls')}
+              className={`flex min-h-[46px] items-center justify-center gap-1.5 rounded-xl px-2 py-1.5 text-xs font-bold transition-colors sm:text-sm ${
+                tabletTab === 'controls'
+                  ? 'bg-primary text-white shadow-sm'
+                  : 'text-textMuted hover:bg-surfaceMuted hover:text-text'
+              }`}
+            >
+              <SlidersHorizontal className="h-4 w-4 shrink-0" />
+              <span className="truncate">Service</span>
+            </button>
+            <Link
+              href="/dashboard/menu"
+              className="flex min-h-[46px] items-center justify-center gap-1.5 rounded-xl px-2 py-1.5 text-xs font-bold text-textMuted transition-colors hover:bg-surfaceMuted hover:text-text sm:text-sm"
+            >
+              <UtensilsCrossed className="h-4 w-4 shrink-0" />
+              <span className="truncate">Menu / 86</span>
+            </Link>
+            <Link
+              href="/dashboard/orders"
+              className="flex min-h-[46px] items-center justify-center gap-1.5 rounded-xl px-2 py-1.5 text-xs font-bold text-textMuted transition-colors hover:bg-surfaceMuted hover:text-text sm:text-sm"
+            >
+              <History className="h-4 w-4 shrink-0" />
+              <span className="truncate">History</span>
+            </Link>
+          </div>
+        </nav>
       </div>
     );
   }

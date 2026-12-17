@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Printer } from 'lucide-react';
+import { Printer, Volume2 } from 'lucide-react';
 import { Badge, Button, LiveIndicator } from '@ridendine/ui';
 import type { LiveIndicatorStatus } from '@ridendine/ui';
 import { KITCHEN_NEXT_TRANSITION, KITCHEN_REJECT_TRANSITION } from '@ridendine/utils';
@@ -637,6 +637,15 @@ export function KitchenOrderQueue({
           )}
         </div>
         <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+          <button
+            type="button"
+            onClick={() => playNewOrderChime()}
+            title="Test order chime sound"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-border bg-surface px-3 py-2 text-sm font-semibold text-textMuted hover:border-primary hover:text-text transition-colors"
+          >
+            <Volume2 className="h-4 w-4 text-primary" />
+            <span className="hidden sm:inline">Test Sound</span>
+          </button>
           <label className="flex min-h-[44px] items-center gap-2 rounded-lg border border-border bg-surface px-3 py-2 text-sm font-medium text-textSubtle hover:border-primary cursor-pointer select-none transition-colors">
             <input
               type="checkbox"
@@ -659,7 +668,7 @@ export function KitchenOrderQueue({
       </div>
 
       {/* Stage filter tabs for phones & tablets */}
-      <div className={`flex items-center gap-2 overflow-x-auto pb-1 ${fullWidth ? 'lg:hidden' : 'xl:hidden'}`}>
+      <div className="flex items-center gap-2 overflow-x-auto pb-1 xl:hidden">
         <button
           type="button"
           onClick={() => setMobileColumn('all')}
@@ -692,7 +701,7 @@ export function KitchenOrderQueue({
 
       {/* KDS board */}
       {queue.length === 0 ? (
-        <div className="rounded-xl border border-divider bg-surfaceMuted py-16 text-center">
+        <div className="rounded-xl border border-divider bg-surfaceMuted py-12 text-center sm:py-16">
           <p className="text-lg font-semibold text-textMuted">No active orders right now</p>
           <p className="mt-1.5 text-sm text-textSubtle">New orders will appear here automatically</p>
         </div>
@@ -700,11 +709,9 @@ export function KitchenOrderQueue({
         <div
           className={
             mobileColumn !== 'all'
-              ? fullWidth
-                ? 'grid grid-cols-1 gap-4 lg:grid-cols-3'
-                : 'grid grid-cols-1 gap-4 xl:grid-cols-3'
+              ? 'grid grid-cols-1 gap-4 xl:grid-cols-3'
               : fullWidth
-                ? 'grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3'
+                ? 'grid grid-cols-1 gap-3.5 md:grid-cols-2 min-[820px]:grid-cols-3 lg:grid-cols-3'
                 : 'grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3'
           }
         >
@@ -712,9 +719,7 @@ export function KitchenOrderQueue({
             const isVisibleOnMobile = mobileColumn === 'all' || mobileColumn === col.key;
             const visibilityClass = isVisibleOnMobile
               ? 'block min-w-0'
-              : fullWidth
-                ? 'hidden min-w-0 lg:block'
-                : 'hidden min-w-0 xl:block';
+              : 'hidden min-w-0 xl:block';
             return (
               <div key={col.key} className={visibilityClass}>
                 <KDSColumn

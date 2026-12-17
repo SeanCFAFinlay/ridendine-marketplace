@@ -27,6 +27,18 @@ function getAudioContext(): AudioContext | null {
  * Best-effort: silently no-ops when AudioContext is unavailable or blocked.
  */
 export function playNewOrderChime(): void {
+  // Trigger native Android tablet alert when running inside RideNDine Chef Android app
+  try {
+    const bridge = (
+      window as unknown as { RideNDineAndroid?: { playOrderAlert?: () => void } }
+    )?.RideNDineAndroid;
+    if (bridge?.playOrderAlert) {
+      bridge.playOrderAlert();
+    }
+  } catch {
+    // ignore native bridge error
+  }
+
   try {
     const ctx = getAudioContext();
     if (!ctx) return;

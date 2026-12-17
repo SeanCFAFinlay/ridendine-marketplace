@@ -25,7 +25,7 @@ export function AuthLayout({ children, title, subtitle }: AuthLayoutProps) {
             alt="RideNDine"
             width={120}
             height={150}
-            className="mx-auto h-24 w-auto object-contain drop-shadow"
+            className="mx-auto h-14 w-auto object-contain drop-shadow sm:h-16 md:h-20"
             priority
           />
         </Link>

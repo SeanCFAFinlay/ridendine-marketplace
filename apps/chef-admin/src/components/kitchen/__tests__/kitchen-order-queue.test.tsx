@@ -304,6 +304,6 @@ describe('KitchenOrderQueue', () => {
 
     const orderNum = screen.getByText('#RD-777');
     expect(orderNum.className).toContain('text-2xl');
-    expect(container.innerHTML).toContain('md:grid-cols-2 lg:grid-cols-3');
+    expect(container.innerHTML).toContain('min-[820px]:grid-cols-3');
   });
 });

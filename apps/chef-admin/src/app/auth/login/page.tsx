@@ -45,7 +45,7 @@ function ChefLoginForm() {
       title="Welcome back, Chef"
       subtitle="Sign in to manage your storefront"
     >
-      <form onSubmit={handleSubmit} className="space-y-5">
+      <form onSubmit={handleSubmit} className="space-y-3.5 sm:space-y-5">
         {searchParams.get('signup') === 'success' && (
           <div className="rounded-lg border border-success/30 bg-successSoft p-3 text-sm text-success">
             Chef account created. Sign in to continue your storefront setup.

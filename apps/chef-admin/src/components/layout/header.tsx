@@ -76,6 +76,14 @@ export function Header({ isOwner = false }: { isOwner?: boolean }) {
         </div>
 
         <div className="flex max-w-[calc(100vw-7rem)] shrink-0 items-center gap-2 sm:gap-4 overflow-hidden lg:max-w-none">
+          {pathname !== '/dashboard/kitchen' && (
+            <Link
+              href="/dashboard/kitchen?tablet=1"
+              className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-primaryHover transition-colors sm:text-sm"
+            >
+              <span>Live Kitchen</span>
+            </Link>
+          )}
           <div className="lg:hidden">
             <ChefAppQrModal variant="icon" />
           </div>
