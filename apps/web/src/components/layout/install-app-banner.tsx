@@ -10,6 +10,14 @@ export function InstallAppBanner() {
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    // Never show "Get the RideNDine App" inside the native Android Customer App
+    const inNativeApp =
+      Boolean((window as unknown as { RideNDineCustomerAndroid?: unknown }).RideNDineCustomerAndroid) ||
+      /RideNDineCustomerApp/i.test(navigator.userAgent || '');
+    if (inNativeApp) {
+      setDismissed(true);
+      return;
+    }
     try {
       const wasDismissed = sessionStorage.getItem('ridendine_install_banner_dismissed');
       setDismissed(Boolean(wasDismissed));
