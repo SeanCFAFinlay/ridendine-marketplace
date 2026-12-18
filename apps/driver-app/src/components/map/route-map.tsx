@@ -323,12 +323,12 @@ export function RouteMap({
         </div>
       )}
       {etaBadge && (
-        <div className="pointer-events-none absolute left-3 top-3 z-[400] max-w-[75%] rounded-lg bg-[#0a1628]/90 px-3 py-1.5 text-xs font-bold text-white shadow-md backdrop-blur-xs">
+        <div className="pointer-events-none absolute left-14 top-2.5 z-[1000] max-w-[70%] rounded-lg bg-[#0a1628]/90 px-3 py-1.5 text-xs font-bold text-white shadow-md backdrop-blur-xs">
           {etaBadge}
         </div>
       )}
       {showControls && L && (
-        <div className="absolute right-2.5 top-2.5 z-[400] flex flex-col gap-1.5">
+        <div className="absolute right-2.5 top-2.5 z-[1000] flex flex-col gap-1.5">
           <button
             type="button"
             onClick={handleRecenterDriver}
