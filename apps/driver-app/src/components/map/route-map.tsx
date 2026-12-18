@@ -47,6 +47,7 @@ export function RouteMap({
 }: RouteMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<LeafletNS.Map | null>(null);
+  const tileLayerRef = useRef<LeafletNS.TileLayer | null>(null);
   const routeLayerRef = useRef<LeafletNS.Polyline | null>(null);
   const pickupMarkerRef = useRef<LeafletNS.Marker | null>(null);
   const dropoffMarkerRef = useRef<LeafletNS.Marker | null>(null);
@@ -54,6 +55,18 @@ export function RouteMap({
   const offerMarkersRef = useRef<LeafletNS.Marker[]>([]);
   const boundsPointsRef = useRef<LeafletNS.LatLng[]>([]);
   const [L, setL] = useState<typeof LeafletNS | null>(null);
+  const [isNightMode, setIsNightMode] = useState(false);
+
+  // Sync with 1-tap Night Driving Mode toggle
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const syncTheme = () => {
+      setIsNightMode(document.documentElement.classList.contains('driver-night'));
+    };
+    syncTheme();
+    window.addEventListener('ridendine:driver-theme', syncTheme);
+    return () => window.removeEventListener('ridendine:driver-theme', syncTheme);
+  }, []);
 
   // Load Leaflet on client side only
   useEffect(() => {
@@ -76,11 +89,6 @@ export function RouteMap({
       attributionControl: true,
     }).setView(DEFAULT_SERVICE_REGION_CENTER, 13);
 
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-      maxZoom: 19,
-    }).addTo(map);
-
     mapRef.current = map;
 
     const timer = setTimeout(() => {
@@ -93,6 +101,7 @@ export function RouteMap({
         mapRef.current.remove();
         mapRef.current = null;
       }
+      tileLayerRef.current = null;
       routeLayerRef.current = null;
       pickupMarkerRef.current = null;
       dropoffMarkerRef.current = null;
@@ -100,6 +109,29 @@ export function RouteMap({
       offerMarkersRef.current = [];
     };
   }, [L]);
+
+  // Swap Day (OpenStreetMap) vs Night Driving (CartoDB Dark Matter) tiles dynamically
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!L || !map) return;
+
+    if (tileLayerRef.current) {
+      map.removeLayer(tileLayerRef.current);
+      tileLayerRef.current = null;
+    }
+
+    const tileUrl = isNightMode
+      ? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
+      : 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
+    const attribution = isNightMode
+      ? '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>'
+      : '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
+
+    tileLayerRef.current = L.tileLayer(tileUrl, {
+      attribution,
+      maxZoom: 19,
+    }).addTo(map);
+  }, [L, isNightMode]);
 
   // Update Markers, Route Polyline, and Fit Bounds
   useEffect(() => {

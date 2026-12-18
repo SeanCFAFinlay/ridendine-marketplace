@@ -9,6 +9,12 @@ import { RouteMap } from '@/components/map/route-map';
 import { computeDeliveryWindow, type WindowSlaTone } from '@/lib/delivery-window';
 import { processProofPhotoFile } from '@/lib/photo-proof';
 import {
+  buildSmsHref,
+  isDrinkOrLiquidItem,
+  normalizeServiceJobType,
+  SERVICE_JOB_CONFIG,
+} from '@/lib/service-job';
+import {
   getOfflineOutbox,
   isOfflineApiError,
   type OutboxEntry,
@@ -109,17 +115,29 @@ function statusAfterReplay(entry: OutboxEntry): DeliveryStatus | null {
   return null;
 }
 
+interface OrderChecklistItem {
+  id: string;
+  quantity: number;
+  special_instructions?: string | null;
+  menu_item?: { name?: string | null; category?: string | null } | Array<{ name?: string | null; category?: string | null }> | null;
+}
+
 interface DeliveryOrder {
   order_number: string;
   special_instructions?: string | null;
   customer_phone?: string | null;
   estimated_ready_at?: string | null;
   scheduled_for?: string | null;
+  order_items?: OrderChecklistItem[] | null;
 }
 
 type DeliveryWithContact = Delivery & {
   pickup_phone?: string | null;
   driver_tip?: number | null;
+  job_type?: string | null;
+  ride_pin?: string | null;
+  recipient_name?: string | null;
+  package_notes?: string | null;
 };
 
 export default function DeliveryDetail({ delivery, order }: DeliveryDetailProps) {
@@ -151,11 +169,39 @@ export default function DeliveryDetail({ delivery, order }: DeliveryDetailProps)
   const [isDrawing, setIsDrawing] = useState(false);
   const [isProcessingPhoto, setIsProcessingPhoto] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [checkedItemIds, setCheckedItemIds] = useState<Record<string, boolean>>({});
+
+  const jobType = normalizeServiceJobType(deliveryWithContact.job_type);
+  const jobConfig = SERVICE_JOB_CONFIG[jobType];
 
   useEffect(() => {
     const id = setInterval(() => setNowMs(Date.now()), 30_000);
     return () => clearInterval(id);
   }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const saved = sessionStorage.getItem(`ridendine_driver_checklist_${delivery.id}`);
+      if (saved) setCheckedItemIds(JSON.parse(saved) as Record<string, boolean>);
+    } catch {
+      // ignore storage errors
+    }
+  }, [delivery.id]);
+
+  const toggleChecklistItem = (itemId: string) => {
+    setCheckedItemIds((prev) => {
+      const next = { ...prev, [itemId]: !prev[itemId] };
+      if (typeof window !== 'undefined') {
+        try {
+          sessionStorage.setItem(`ridendine_driver_checklist_${delivery.id}`, JSON.stringify(next));
+        } catch {
+          // ignore
+        }
+      }
+      return next;
+    });
+  };
 
   // Location tracking
   const locationTracker = useLocationTracker({
@@ -272,10 +318,10 @@ export default function DeliveryDetail({ delivery, order }: DeliveryDetailProps)
       { id: 'assigned', label: 'Assigned' },
       { id: 'accepted', label: 'Accepted' },
       { id: 'en_route_to_pickup', label: 'En Route to Pickup' },
-      { id: 'arrived_at_pickup', label: 'At Restaurant' },
-      { id: 'picked_up', label: 'Picked Up' },
-      { id: 'en_route_to_dropoff', label: 'En Route to Customer' },
-      { id: 'arrived_at_dropoff', label: 'At Customer' },
+      { id: 'arrived_at_pickup', label: jobConfig.arrivedPickupStepLabel },
+      { id: 'picked_up', label: jobType === 'passenger_ride' ? 'Passenger On Board' : 'Picked Up' },
+      { id: 'en_route_to_dropoff', label: jobType === 'passenger_ride' ? 'Ride In Progress' : 'En Route to Customer' },
+      { id: 'arrived_at_dropoff', label: jobConfig.arrivedDropoffStepLabel },
     ];
     const currentIndex = steps.findIndex((s) => s.id === status);
     return steps.map((step, i) => ({
@@ -286,13 +332,15 @@ export default function DeliveryDetail({ delivery, order }: DeliveryDetailProps)
   };
 
   const getNextAction = (): { label: string; nextStatus: DeliveryStatus } | null => {
+    const arrivedPickupLabel = `Arrived ${jobConfig.arrivedPickupStepLabel.replace(/^At\s+/i, 'at ')}`;
+    const arrivedDropoffLabel = `Arrived ${jobConfig.arrivedDropoffStepLabel.replace(/^At\s+/i, 'at ')}`;
     const actions: Record<DeliveryStatus, { label: string; nextStatus: DeliveryStatus } | null> = {
       assigned: { label: 'Start Navigation to Pickup', nextStatus: 'en_route_to_pickup' },
       accepted: { label: 'Start Navigation to Pickup', nextStatus: 'en_route_to_pickup' },
-      en_route_to_pickup: { label: 'Arrived at Restaurant', nextStatus: 'arrived_at_pickup' },
-      arrived_at_pickup: { label: 'Confirm Pickup', nextStatus: 'picked_up' },
-      picked_up: { label: 'Start Navigation to Customer', nextStatus: 'en_route_to_dropoff' },
-      en_route_to_dropoff: { label: 'Arrived at Customer', nextStatus: 'arrived_at_dropoff' },
+      en_route_to_pickup: { label: arrivedPickupLabel, nextStatus: 'arrived_at_pickup' },
+      arrived_at_pickup: { label: jobConfig.confirmPickupLabel, nextStatus: 'picked_up' },
+      picked_up: { label: jobConfig.enRouteDropoffLabel, nextStatus: 'en_route_to_dropoff' },
+      en_route_to_dropoff: { label: arrivedDropoffLabel, nextStatus: 'arrived_at_dropoff' },
       arrived_at_dropoff: null,
     };
     return actions[status];
@@ -416,8 +464,8 @@ export default function DeliveryDetail({ delivery, order }: DeliveryDetailProps)
     if (!action || isAdvancing) return;
     setErrorMessage(null);
 
-    // Intercept pickup confirmation to require photo
-    if (action.nextStatus === 'picked_up') {
+    // Intercept pickup confirmation to require photo for Food & Parcel jobs (not Passenger Rides)
+    if (action.nextStatus === 'picked_up' && jobConfig.requiresPickupPhoto) {
       setShowPickupModal(true);
       return;
     }
@@ -1050,6 +1098,131 @@ export default function DeliveryDetail({ delivery, order }: DeliveryDetailProps)
     );
   };
 
+  const checklistItems = (order?.order_items ?? []).map((item) => {
+    const rel = Array.isArray(item.menu_item) ? item.menu_item[0] : item.menu_item;
+    const name = rel?.name || 'Menu Item';
+    const category = rel?.category ?? null;
+    return {
+      id: item.id,
+      quantity: item.quantity,
+      name,
+      category,
+      specialInstructions: item.special_instructions ?? null,
+      isDrink: isDrinkOrLiquidItem(name, category),
+    };
+  });
+  const hasDrinkAlert = checklistItems.some((item) => item.isDrink);
+  const checkedCount = checklistItems.filter((item) => checkedItemIds[item.id]).length;
+
+  const renderChecklistPanel = () => {
+    if (jobType === 'passenger_ride') {
+      if (!deliveryWithContact.ride_pin) return null;
+      return (
+        <div className="p-4 pt-0">
+          <Card className="border border-success/30 bg-successSoft/40 p-4 shadow-sm">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <p className="text-xs font-bold uppercase tracking-wide text-success">Passenger Verification PIN</p>
+                <p className="mt-0.5 text-sm text-textMuted">Confirm this PIN with your passenger before starting the ride.</p>
+              </div>
+              <span className="rounded-xl bg-white px-4 py-2 font-mono text-2xl font-extrabold tracking-widest text-text shadow-xs">
+                {deliveryWithContact.ride_pin}
+              </span>
+            </div>
+          </Card>
+        </div>
+      );
+    }
+
+    if (jobType === 'parcel_delivery' && (deliveryWithContact.package_notes || deliveryWithContact.recipient_name)) {
+      return (
+        <div className="p-4 pt-0">
+          <Card className="border border-info/30 bg-white p-4 shadow-sm">
+            <h3 className="text-[16px] font-bold text-text">Parcel Details</h3>
+            {deliveryWithContact.recipient_name && (
+              <p className="mt-2 text-sm text-text">
+                <span className="font-semibold text-textMuted">Recipient:</span> {deliveryWithContact.recipient_name}
+              </p>
+            )}
+            {deliveryWithContact.package_notes && (
+              <p className="mt-1.5 rounded-lg bg-infoSoft p-3 text-sm font-medium text-info">
+                {deliveryWithContact.package_notes}
+              </p>
+            )}
+          </Card>
+        </div>
+      );
+    }
+
+    if (checklistItems.length === 0) return null;
+
+    return (
+      <div className="p-4 pt-0">
+        <Card className="border border-divider bg-white p-4 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-[16px] font-bold text-text">Order Items Checklist</h3>
+              <p className="text-xs text-textMuted">Tap each item to verify bags before leaving pickup.</p>
+            </div>
+            <span className="rounded-full bg-surfaceMuted px-2.5 py-1 text-xs font-bold text-text tabular-nums">
+              {checkedCount}/{checklistItems.length} verified
+            </span>
+          </div>
+
+          {hasDrinkAlert && (
+            <div className="mt-3 rounded-xl border border-warning/40 bg-warningSoft px-3 py-2 text-xs font-bold text-warning">
+              Drinks / Liquids Alert — double-check cup holders, lids, and broth containers!
+            </div>
+          )}
+
+          <div className="mt-3 space-y-2">
+            {checklistItems.map((item) => {
+              const checked = Boolean(checkedItemIds[item.id]);
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => toggleChecklistItem(item.id)}
+                  aria-pressed={checked}
+                  className={`flex min-h-[44px] w-full items-start justify-between gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors ${
+                    checked
+                      ? 'border-success/40 bg-successSoft/40'
+                      : 'border-divider bg-surfaceMuted/60 hover:border-primary/40'
+                  }`}
+                >
+                  <div className="flex items-start gap-2.5">
+                    <span
+                      className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded border text-xs font-bold ${
+                        checked
+                          ? 'border-success bg-success text-white'
+                          : 'border-borderStrong bg-white text-transparent'
+                      }`}
+                    >
+                      ✓
+                    </span>
+                    <div>
+                      <p className={`text-sm font-bold ${checked ? 'line-through text-textMuted' : 'text-text'}`}>
+                        {item.quantity}× {item.name}
+                      </p>
+                      {item.specialInstructions && (
+                        <p className="mt-0.5 text-xs text-textMuted">Note: {item.specialInstructions}</p>
+                      )}
+                    </div>
+                  </div>
+                  {item.isDrink && (
+                    <span className="shrink-0 rounded-full bg-warningSoft px-2 py-0.5 text-[11px] font-bold text-warning">
+                      Drink / Liquid
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </Card>
+      </div>
+    );
+  };
+
   const renderContactPanel = () => (
     <div className="p-4 pt-0">
       <Card className="border-0 shadow-sm">
@@ -1057,32 +1230,51 @@ export default function DeliveryDetail({ delivery, order }: DeliveryDetailProps)
           <>
             <div className="flex items-center gap-2">
               <div className="h-3 w-3 rounded-full bg-[#22c55e]" />
-              <h3 className="text-[17px] font-semibold text-[#1a1a1a]">Pickup</h3>
+              <h3 className="text-[17px] font-semibold text-[#1a1a1a]">{jobConfig.pickupTitle}</h3>
             </div>
-            <p className="mt-3 text-[15px] font-medium text-[#1a1a1a]">Restaurant Location</p>
+            <p className="mt-3 text-[15px] font-medium text-[#1a1a1a]">{jobConfig.pickupLocationLabel}</p>
             <p className="mt-1 text-[14px] leading-relaxed text-[#6b7280]">
               {delivery.pickup_address}
             </p>
             {deliveryWithContact.pickup_phone ? (
-              <Button
-                variant="outline"
-                size="sm"
-                className="mt-4 rounded-lg"
-                onClick={() => window.open(`tel:${deliveryWithContact.pickup_phone}`, '_self')}
-              >
-                Call Restaurant
-              </Button>
+              <div className="mt-4 space-y-2.5">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="rounded-lg"
+                  onClick={() => window.open(`tel:${deliveryWithContact.pickup_phone}`, '_self')}
+                >
+                  {jobConfig.pickupContactLabel}
+                </Button>
+                <div className="flex flex-wrap gap-1.5">
+                  {jobConfig.pickupSmsPresets.map((preset) => (
+                    <a
+                      key={preset}
+                      href={buildSmsHref(deliveryWithContact.pickup_phone!, preset)}
+                      className="inline-flex min-h-[34px] items-center rounded-lg border border-border bg-surfaceMuted px-2.5 py-1 text-xs font-semibold text-text hover:border-primary"
+                    >
+                      SMS: &ldquo;{preset}&rdquo;
+                    </a>
+                  ))}
+                </div>
+              </div>
             ) : (
-              <p className="mt-4 text-[13px] text-[#6b7280]">No restaurant phone number on file</p>
+              <p className="mt-4 text-[13px] text-[#6b7280]">
+                {jobType === 'food_delivery'
+                  ? 'No restaurant phone number on file'
+                  : 'No pickup phone number on file'}
+              </p>
             )}
           </>
         ) : (
           <>
             <div className="flex items-center gap-2">
               <div className="h-3 w-3 rounded-full bg-[#ef4444]" />
-              <h3 className="text-[17px] font-semibold text-[#1a1a1a]">Dropoff</h3>
+              <h3 className="text-[17px] font-semibold text-[#1a1a1a]">{jobConfig.dropoffTitle}</h3>
             </div>
-            <p className="mt-3 text-[15px] font-medium text-[#1a1a1a]">Customer</p>
+            <p className="mt-3 text-[15px] font-medium text-[#1a1a1a]">
+              {deliveryWithContact.recipient_name || jobConfig.dropoffLocationLabel}
+            </p>
             <p className="mt-1 text-[14px] leading-relaxed text-[#6b7280]">
               {delivery.dropoff_address}
             </p>
@@ -1094,14 +1286,27 @@ export default function DeliveryDetail({ delivery, order }: DeliveryDetailProps)
               </div>
             )}
             {order?.customer_phone ? (
-              <Button
-                variant="outline"
-                size="sm"
-                className="mt-4 rounded-lg"
-                onClick={() => window.open(`tel:${order.customer_phone}`, '_self')}
-              >
-                Call Customer
-              </Button>
+              <div className="mt-4 space-y-2.5">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="rounded-lg"
+                  onClick={() => window.open(`tel:${order.customer_phone}`, '_self')}
+                >
+                  {jobConfig.dropoffContactLabel}
+                </Button>
+                <div className="flex flex-wrap gap-1.5">
+                  {jobConfig.dropoffSmsPresets.map((preset) => (
+                    <a
+                      key={preset}
+                      href={buildSmsHref(order.customer_phone!, preset)}
+                      className="inline-flex min-h-[34px] items-center rounded-lg border border-border bg-surfaceMuted px-2.5 py-1 text-xs font-semibold text-text hover:border-primary"
+                    >
+                      SMS: &ldquo;{preset}&rdquo;
+                    </a>
+                  ))}
+                </div>
+              </div>
             ) : (
               <p className="mt-4 text-[13px] text-[#6b7280]">No customer phone number on file</p>
             )}
@@ -1117,10 +1322,16 @@ export default function DeliveryDetail({ delivery, order }: DeliveryDetailProps)
         {status === 'arrived_at_dropoff' ? (
           <Button
             className="w-full rounded-lg bg-[#22c55e] py-4 text-[15px] font-semibold hover:bg-[#16a34a] disabled:opacity-60"
-            onClick={() => setShowCompletionModal(true)}
-            disabled={pendingSync}
+            onClick={() => {
+              if (!jobConfig.requiresDropoffPhoto) {
+                void advanceStatus('delivered' as unknown as DeliveryStatus);
+              } else {
+                setShowCompletionModal(true);
+              }
+            }}
+            disabled={pendingSync || isAdvancing}
           >
-            {pendingSync ? 'Waiting to sync...' : 'Complete Delivery'}
+            {pendingSync ? 'Waiting to sync...' : jobConfig.completeActionLabel}
           </Button>
         ) : action ? (
           <Button
@@ -1382,9 +1593,14 @@ export default function DeliveryDetail({ delivery, order }: DeliveryDetailProps)
         </div>
       )}
       <div className="bg-brand-600 p-5 text-white">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <div>
-            <p className="text-[13px] font-medium opacity-90">Active Delivery</p>
+            <div className="flex items-center gap-2">
+              <p className="text-[13px] font-medium opacity-90">{jobConfig.activeHeading}</p>
+              <span className="rounded-full bg-white/20 px-2.5 py-0.5 text-[11px] font-bold text-white">
+                {jobConfig.badge}
+              </span>
+            </div>
             <p className="mt-0.5 text-[20px] font-bold tracking-tight">
               {order?.order_number ?? 'Loading...'}
             </p>
@@ -1444,6 +1660,7 @@ export default function DeliveryDetail({ delivery, order }: DeliveryDetailProps)
       {renderWorkPanel()}
       {renderIssuePanel()}
       {renderRoutePanel()}
+      {renderChecklistPanel()}
       {renderContactPanel()}
 
       {/* Order Details */}

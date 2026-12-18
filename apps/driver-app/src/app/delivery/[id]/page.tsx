@@ -92,7 +92,9 @@ export default async function ActiveDeliveryPage({ params }: PageProps) {
 
   const { data: order } = await admin
     .from('orders')
-    .select('*, customer_addresses(*)')
+    .select(
+      '*, customer_addresses(*), order_items(id, quantity, special_instructions, menu_item:menu_items(name, category))'
+    )
     .eq('id', delivery.order_id)
     .single();
 

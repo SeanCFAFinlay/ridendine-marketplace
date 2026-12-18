@@ -24,6 +24,7 @@ type OfferOrder = {
 
 type OfferDelivery = {
   id?: string | null;
+  job_type?: string | null;
   pickup_address?: string | null;
   pickup_lat?: number | string | null;
   pickup_lng?: number | string | null;
@@ -70,6 +71,10 @@ function mapOfferForDriver(row: AssignmentOfferRow) {
   return {
     attemptId: row.id ?? '',
     deliveryId: delivery?.id ?? row.delivery_id ?? '',
+    jobType:
+      delivery?.job_type === 'parcel_delivery' || delivery?.job_type === 'passenger_ride'
+        ? delivery.job_type
+        : 'food_delivery',
     pickupAddress: delivery?.pickup_address ?? '',
     pickupLat: numericOrNull(delivery?.pickup_lat),
     pickupLng: numericOrNull(delivery?.pickup_lng),
@@ -110,6 +115,7 @@ export async function GET() {
         *,
         delivery:deliveries (
           id,
+          job_type,
           pickup_address,
           pickup_lat,
           pickup_lng,

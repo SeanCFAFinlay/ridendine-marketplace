@@ -52,9 +52,32 @@ export async function PATCH(request: NextRequest) {
       );
     }
     const { first_name, last_name, phone, profile_image_url } = parsed.data;
-    // instant_payouts_enabled is not covered by driverUpdateSchema; read it
-    // from the raw body as before.
-    const { instant_payouts_enabled } = body;
+    // instant_payouts_enabled and accepted_service_types are not covered by
+    // driverUpdateSchema; validate them explicitly here.
+    const { instant_payouts_enabled, accepted_service_types } = body;
+
+    const ALLOWED_SERVICE_TYPES = new Set(['food_delivery', 'parcel_delivery', 'passenger_ride']);
+    let sanitizedServiceTypes: string[] | undefined;
+    if (accepted_service_types !== undefined) {
+      if (!Array.isArray(accepted_service_types)) {
+        return errorResponse('VALIDATION_ERROR', 'accepted_service_types must be an array', 400);
+      }
+      const filtered = Array.from(
+        new Set(
+          accepted_service_types.filter(
+            (item): item is string => typeof item === 'string' && ALLOWED_SERVICE_TYPES.has(item)
+          )
+        )
+      );
+      if (filtered.length === 0) {
+        return errorResponse(
+          'VALIDATION_ERROR',
+          'At least one accepted service type is required',
+          400
+        );
+      }
+      sanitizedServiceTypes = filtered;
+    }
 
     const updates: Partial<Driver> = {};
     if (first_name !== undefined) updates.first_name = first_name;
@@ -67,6 +90,9 @@ export async function PATCH(request: NextRequest) {
       ...updates,
       ...(instant_payouts_enabled !== undefined
         ? { instant_payouts_enabled: Boolean(instant_payouts_enabled) }
+        : {}),
+      ...(sanitizedServiceTypes !== undefined
+        ? { accepted_service_types: sanitizedServiceTypes }
         : {}),
     };
 

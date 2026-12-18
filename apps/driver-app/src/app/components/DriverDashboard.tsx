@@ -11,10 +11,11 @@ import { OfferAlert } from '@/components/offer-alert';
 import { useLocationTracker } from '@/hooks/use-location-tracker';
 import { RouteMap, type MapOfferPin } from '@/components/map/route-map';
 import { computeDeliveryWindow, formatShiftEndClock, type WindowSlaTone } from '@/lib/delivery-window';
+import { normalizeServiceJobType, SERVICE_JOB_CONFIG, type ServiceJobType } from '@/lib/service-job';
 
 interface DriverDashboardProps {
-  driver: Driver;
-  activeDeliveries: Delivery[];
+  driver: Driver & { accepted_service_types?: string[] | null };
+  activeDeliveries: Array<Delivery & { job_type?: string | null }>;
 }
 
 type DashboardOffer = {
@@ -281,9 +282,13 @@ export default function DriverDashboard({ driver, activeDeliveries }: DriverDash
   const [offersLoading, setOffersLoading] = useState(true);
   const [offersError, setOffersError] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [selectedDeliveryIndex, setSelectedDeliveryIndex] = useState(0);
+  const [serviceSyncLabel, setServiceSyncLabel] = useState<string | null>(null);
   const dashboardRequestIdRef = useRef(0);
 
-  const currentDelivery = activeDeliveries[0];
+  const safeSelectedIdx =
+    selectedDeliveryIndex < activeDeliveries.length ? selectedDeliveryIndex : 0;
+  const currentDelivery = activeDeliveries[safeSelectedIdx];
   const locationTracker = useLocationTracker({
     driverId: driver?.id ?? null,
     isOnline,
@@ -553,14 +558,26 @@ export default function DriverDashboard({ driver, activeDeliveries }: DriverDash
     food: boolean;
     parcel: boolean;
     rides: boolean;
-  }>({ food: true, parcel: true, rides: true });
+  }>(() => {
+    const dbModes = driver?.accepted_service_types;
+    if (Array.isArray(dbModes) && dbModes.length > 0) {
+      return {
+        food: dbModes.includes('food_delivery'),
+        parcel: dbModes.includes('parcel_delivery'),
+        rides: dbModes.includes('passenger_ride'),
+      };
+    }
+    return { food: true, parcel: true, rides: true };
+  });
   const [shiftWindowHours, setShiftWindowHours] = useState<number | null>(4);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
     try {
+      const hasDbModes =
+        Array.isArray(driver?.accepted_service_types) && driver.accepted_service_types.length > 0;
       const saved = localStorage.getItem('ridendine_driver_service_modes');
-      if (saved) {
+      if (!hasDbModes && saved) {
         const parsed = JSON.parse(saved);
         if (parsed && typeof parsed === 'object') {
           setServiceModes({
@@ -580,7 +597,7 @@ export default function DriverDashboard({ driver, activeDeliveries }: DriverDash
     } catch {
       // ignore invalid saved preferences
     }
-  }, []);
+  }, [driver?.accepted_service_types]);
 
   const selectShiftWindow = (hours: number | null) => {
     setShiftWindowHours(hours);
@@ -605,6 +622,25 @@ export default function DriverDashboard({ driver, activeDeliveries }: DriverDash
           // ignore storage quota
         }
       }
+
+      const acceptedList: ServiceJobType[] = [];
+      if (next.food) acceptedList.push('food_delivery');
+      if (next.parcel) acceptedList.push('parcel_delivery');
+      if (next.rides) acceptedList.push('passenger_ride');
+
+      setServiceSyncLabel('Saving...');
+      void fetch('/api/driver', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ accepted_service_types: acceptedList }),
+      })
+        .then((res) => {
+          setServiceSyncLabel(res.ok ? 'Synced to Dispatch' : 'Saved locally');
+        })
+        .catch(() => {
+          setServiceSyncLabel('Saved locally');
+        });
+
       return next;
     });
   };
@@ -847,14 +883,21 @@ export default function DriverDashboard({ driver, activeDeliveries }: DriverDash
                 <span>Rides</span>
               </button>
             </div>
-            <button
-              type="button"
-              onClick={triggerTestDriverAlert}
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-border bg-white px-2.5 py-1 text-xs font-semibold text-textMuted hover:border-primary hover:text-text transition-colors"
-            >
-              <Volume2 className="h-3.5 w-3.5 text-primary" />
-              <span>Test Alert</span>
-            </button>
+            <div className="flex items-center gap-2">
+              {serviceSyncLabel && (
+                <span className="hidden text-[11px] font-semibold text-success sm:inline">
+                  {serviceSyncLabel}
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={triggerTestDriverAlert}
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-border bg-white px-2.5 py-1 text-xs font-semibold text-textMuted hover:border-primary hover:text-text transition-colors"
+              >
+                <Volume2 className="h-3.5 w-3.5 text-primary" />
+                <span>Test Alert</span>
+              </button>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-divider/70 pt-2">
@@ -1003,11 +1046,50 @@ export default function DriverDashboard({ driver, activeDeliveries }: DriverDash
               </span>
             </div>
 
+            {/* Stacked Multi-Stop Switcher when driver has 2+ active jobs */}
+            {activeDeliveries.length > 1 && (
+              <div className="mt-4 flex flex-wrap items-center gap-2 rounded-xl border border-primary/30 bg-primarySoft/40 p-2.5">
+                <span className="text-xs font-extrabold uppercase tracking-wide text-primary">
+                  Stacked Stops ({activeDeliveries.length}):
+                </span>
+                {activeDeliveries.map((item, idx) => {
+                  const cfg = SERVICE_JOB_CONFIG[normalizeServiceJobType(item.job_type)];
+                  const selected = idx === safeSelectedIdx;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setSelectedDeliveryIndex(idx)}
+                      className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border px-3 py-1 text-xs font-bold transition-colors ${
+                        selected
+                          ? 'border-primary bg-primary text-white shadow-xs'
+                          : 'border-border bg-white text-text hover:border-primary'
+                      }`}
+                    >
+                      <span>Stop {idx + 1}</span>
+                      <span className="opacity-80">• {cfg.badge}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
             {/* Always show a live delivery, even if shift/presence state says offline */}
             {currentDelivery && (
               <div className="mt-5 rounded-2xl border-2 border-primary bg-white p-5 shadow-sm">
                 <div className="flex items-center justify-between gap-3">
-                  <h3 className="text-base font-bold text-text">Active Delivery</h3>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-base font-bold text-text">
+                      {SERVICE_JOB_CONFIG[normalizeServiceJobType(currentDelivery.job_type)].activeHeading}
+                    </h3>
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                        SERVICE_JOB_CONFIG[normalizeServiceJobType(currentDelivery.job_type)].badgeClasses
+                      }`}
+                    >
+                      {SERVICE_JOB_CONFIG[normalizeServiceJobType(currentDelivery.job_type)].badge}
+                    </span>
+                  </div>
                   <div className="flex items-center gap-1.5">
                     {currentDeliveryWindow && (
                       <span className={`rounded-full px-2.5 py-1 text-xs font-bold tabular-nums ${SLA_TONE_CLASSES[currentDeliveryWindow.tone]}`}>

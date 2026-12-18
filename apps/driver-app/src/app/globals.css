@@ -21,3 +21,57 @@
     padding-top: env(safe-area-inset-top);
   }
 }
+
+/* ============================================================
+   Night Driving Mode (Anti-Glare Dark Theme for Dashboard Tablets)
+   ============================================================ */
+html.driver-night {
+  color-scheme: dark;
+}
+
+html.driver-night body,
+html.driver-night .bg-background {
+  background-color: #090f1a !important;
+  color: #f1f5f9 !important;
+}
+
+html.driver-night .bg-white,
+html.driver-night .bg-surface {
+  background-color: #111a2c !important;
+  color: #f1f5f9 !important;
+}
+
+html.driver-night .bg-surfaceMuted,
+html.driver-night .bg-surfaceMuted\/70,
+html.driver-night .bg-surfaceMuted\/80 {
+  background-color: #19253b !important;
+}
+
+html.driver-night .border-border,
+html.driver-night .border-divider {
+  border-color: #26354d !important;
+}
+
+html.driver-night .text-text,
+html.driver-night .text-\[\#1a1a1a\] {
+  color: #f1f5f9 !important;
+}
+
+html.driver-night .text-textMuted,
+html.driver-night .text-textSubtle,
+html.driver-night .text-\[\#6b7280\],
+html.driver-night .text-\[\#374151\] {
+  color: #94a3b8 !important;
+}
+
+html.driver-night input,
+html.driver-night select,
+html.driver-night textarea {
+  background-color: #0e1726 !important;
+  color: #f1f5f9 !important;
+  border-color: #334155 !important;
+}
+
+html.driver-night .leaflet-container {
+  background-color: #0b1322 !important;
+}
