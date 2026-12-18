@@ -5,6 +5,7 @@ import { ErrorState } from '@ridendine/ui';
 import { isApprovedDriver } from '@/lib/driver-eligibility';
 import { getDriverAppPlatformRole } from '@/lib/platform-access';
 import { DriverShell } from '@/components/layout/driver-shell';
+import { SignOutButton } from '@/components/auth/sign-out-button';
 import DriverDashboard from './components/DriverDashboard';
 
 export const dynamic = 'force-dynamic';
@@ -26,18 +27,20 @@ export default async function DriverHomePage() {
 
     if (platformRole) {
       return (
-        <div className="flex min-h-screen items-center justify-center bg-[#080b10] p-6">
+        <div className="flex min-h-screen flex-col items-center justify-center bg-[#080b10] p-6">
           <ErrorState
             title="Platform admin signed in"
             description="This account has platform access, but it is not a driver account. Driver actions still require an approved driver profile."
           />
+          <SignOutButton />
         </div>
       );
     }
 
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#080b10] p-6">
+      <div className="flex min-h-screen flex-col items-center justify-center bg-[#080b10] p-6">
         <ErrorState title="Driver profile not found" description="Please contact support so we can reconnect your driver account." />
+        <SignOutButton />
       </div>
     );
   }

@@ -6,12 +6,21 @@ import { Card, Button, DELIVERY_STATUS_LABELS } from '@ridendine/ui';
 import type { Delivery } from '@ridendine/db';
 import { useLocationTracker } from '@/hooks/use-location-tracker';
 import { RouteMap } from '@/components/map/route-map';
+import { computeDeliveryWindow, type WindowSlaTone } from '@/lib/delivery-window';
+import { processProofPhotoFile } from '@/lib/photo-proof';
 import {
   getOfflineOutbox,
   isOfflineApiError,
   type OutboxEntry,
   type PendingUpload,
 } from '@/lib/offline-outbox';
+
+const WINDOW_TONE_CLASSES: Record<WindowSlaTone, string> = {
+  on_time: 'border-success/30 bg-successSoft text-success',
+  tight: 'border-warning/40 bg-warningSoft text-warning',
+  overdue: 'border-danger/40 bg-dangerSoft text-danger',
+  neutral: 'border-divider bg-surfaceMuted text-textMuted',
+};
 
 type DeliveryStatus = 'assigned' | 'accepted' | 'en_route_to_pickup' | 'arrived_at_pickup' | 'picked_up' | 'en_route_to_dropoff' | 'arrived_at_dropoff';
 
@@ -104,6 +113,8 @@ interface DeliveryOrder {
   order_number: string;
   special_instructions?: string | null;
   customer_phone?: string | null;
+  estimated_ready_at?: string | null;
+  scheduled_for?: string | null;
 }
 
 type DeliveryWithContact = Delivery & {
@@ -134,8 +145,17 @@ export default function DeliveryDetail({ delivery, order }: DeliveryDetailProps)
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const galleryFileInputRef = useRef<HTMLInputElement>(null);
   const pickupFileInputRef = useRef<HTMLInputElement>(null);
+  const pickupGalleryFileInputRef = useRef<HTMLInputElement>(null);
   const [isDrawing, setIsDrawing] = useState(false);
+  const [isProcessingPhoto, setIsProcessingPhoto] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const id = setInterval(() => setNowMs(Date.now()), 30_000);
+    return () => clearInterval(id);
+  }, []);
 
   // Location tracking
   const locationTracker = useLocationTracker({
@@ -302,6 +322,19 @@ export default function DeliveryDetail({ delivery, order }: DeliveryDetailProps)
     } else {
       window.open(url, '_blank');
     }
+  };
+
+  // Open Waze navigation (Android / Web / iOS)
+  const openWaze = (address: string, lat?: number | null, lng?: number | null) => {
+    const hasCoords =
+      typeof lat === 'number' &&
+      Number.isFinite(lat) &&
+      typeof lng === 'number' &&
+      Number.isFinite(lng);
+    const target = hasCoords
+      ? `https://waze.com/ul?ll=${lat},${lng}&navigate=yes`
+      : `https://waze.com/ul?q=${encodeURIComponent(address)}&navigate=yes`;
+    window.open(target, '_blank');
   };
 
   // Open Apple Maps navigation (iOS / macOS)
@@ -580,25 +613,45 @@ export default function DeliveryDetail({ delivery, order }: DeliveryDetailProps)
     }
   };
 
-  // Photo capture
+  // Photo capture with automatic resize + RideNDine timestamp & GPS watermark
   const handlePhotoCapture = () => {
     fileInputRef.current?.click();
   };
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onloadend = () => { setPhoto(reader.result as string); };
-    reader.readAsDataURL(file);
+    setIsProcessingPhoto(true);
+    try {
+      const loc = getLocationMetadata();
+      const stamped = await processProofPhotoFile(file, {
+        orderNumber: order?.order_number,
+        eventLabel: 'Dropoff Proof',
+        lat: loc.lat,
+        lng: loc.lng,
+      });
+      setPhoto(stamped);
+    } finally {
+      setIsProcessingPhoto(false);
+    }
   };
 
-  const handlePickupFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handlePickupFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onloadend = () => { setPickupPhoto(reader.result as string); };
-    reader.readAsDataURL(file);
+    setIsProcessingPhoto(true);
+    try {
+      const loc = getLocationMetadata();
+      const stamped = await processProofPhotoFile(file, {
+        orderNumber: order?.order_number,
+        eventLabel: 'Pickup Proof',
+        lat: loc.lat,
+        lng: loc.lng,
+      });
+      setPickupPhoto(stamped);
+    } finally {
+      setIsProcessingPhoto(false);
+    }
   };
 
   // Signature canvas
@@ -763,6 +816,23 @@ export default function DeliveryDetail({ delivery, order }: DeliveryDetailProps)
   const action = getNextAction();
   const workStep = WORK_STEPS[status];
   const isPickupWork = status.includes('pickup') || status === 'accepted' || status === 'assigned';
+  const isIosDevice =
+    typeof navigator !== 'undefined' && /iphone|ipad|ipod/i.test(navigator.userAgent);
+  const deliveryWindow = computeDeliveryWindow(
+    {
+      status,
+      createdAt: delivery.created_at,
+      estimatedPickupAt: delivery.estimated_pickup_at,
+      etaPickupAt: delivery.eta_pickup_at,
+      estimatedReadyAt: order?.estimated_ready_at,
+      estimatedDropoffAt: delivery.estimated_dropoff_at,
+      etaDropoffAt: delivery.eta_dropoff_at,
+      scheduledFor: order?.scheduled_for,
+      routeToPickupSeconds: delivery.route_to_pickup_seconds,
+      routeToDropoffSeconds: delivery.route_to_dropoff_seconds,
+    },
+    nowMs
+  );
 
   const renderWorkPanel = () => (
     <div className="p-4">
@@ -938,17 +1008,25 @@ export default function DeliveryDetail({ delivery, order }: DeliveryDetailProps)
               variant="outline"
               className="w-full rounded-lg border-border py-2.5 text-xs font-semibold text-text hover:bg-surfaceMuted sm:text-sm"
               onClick={() => {
-                if (isPickupWork) {
-                  openAppleMaps(delivery.pickup_address, delivery.pickup_lat, delivery.pickup_lng);
+                if (isIosDevice) {
+                  if (isPickupWork) {
+                    openAppleMaps(delivery.pickup_address, delivery.pickup_lat, delivery.pickup_lng);
+                  } else {
+                    openAppleMaps(delivery.dropoff_address, delivery.dropoff_lat, delivery.dropoff_lng);
+                  }
                 } else {
-                  openAppleMaps(delivery.dropoff_address, delivery.dropoff_lat, delivery.dropoff_lng);
+                  if (isPickupWork) {
+                    openWaze(delivery.pickup_address, delivery.pickup_lat, delivery.pickup_lng);
+                  } else {
+                    openWaze(delivery.dropoff_address, delivery.dropoff_lat, delivery.dropoff_lng);
+                  }
                 }
               }}
             >
               <svg className="mr-1.5 h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7" />
               </svg>
-              Apple Maps
+              {isIosDevice ? 'Apple Maps' : 'Waze Navigation'}
             </Button>
           </div>
         </div>
@@ -964,7 +1042,8 @@ export default function DeliveryDetail({ delivery, order }: DeliveryDetailProps)
             driverLat={locationTracker.lastLocation?.lat}
             driverLng={locationTracker.lastLocation?.lng}
             polyline={activePolyline}
-            className="h-60 w-full overflow-hidden rounded-2xl border border-divider shadow-sm"
+            etaBadge={`${isPickupWork ? 'Pickup' : 'Deliver'} ${isPickupWork ? deliveryWindow.pickupWindowLabel : deliveryWindow.dropoffWindowLabel} • ${deliveryWindow.countdownLabel}`}
+            className="h-64 w-full overflow-hidden rounded-2xl border border-divider shadow-sm"
           />
         </div>
       </>
@@ -1055,15 +1134,17 @@ export default function DeliveryDetail({ delivery, order }: DeliveryDetailProps)
       </div>
 
       {showPickupModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 sm:p-4">
           <div
             role="dialog"
             aria-modal="true"
             aria-labelledby="pickup-modal-title"
-            className="w-full max-w-md rounded-2xl bg-white p-6"
+            className="max-h-[92vh] w-full max-w-md overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl sm:p-6"
           >
             <h2 id="pickup-modal-title" className="text-xl font-bold text-text">Confirm Pickup</h2>
-            <p className="mt-1 text-sm text-textMuted">Take a photo of the order to confirm pickup</p>
+            <p className="mt-1 text-sm text-textMuted">
+              Take a timestamped photo of the order/parcel to confirm pickup.
+            </p>
 
             <input
               ref={pickupFileInputRef}
@@ -1073,14 +1154,27 @@ export default function DeliveryDetail({ delivery, order }: DeliveryDetailProps)
               onChange={handlePickupFileChange}
               className="hidden"
             />
+            <input
+              ref={pickupGalleryFileInputRef}
+              type="file"
+              accept="image/*"
+              onChange={handlePickupFileChange}
+              className="hidden"
+            />
 
             <div className="mt-4">
               {pickupPhoto ? (
-                <div className="relative">
-                  <img src={pickupPhoto} alt="Pickup proof" className="w-full rounded-lg" />
+                <div className="relative overflow-hidden rounded-xl border border-divider bg-surfaceMuted">
+                  <img
+                    src={pickupPhoto}
+                    alt="Pickup proof"
+                    className="max-h-48 w-full object-contain"
+                  />
                   <button
+                    type="button"
+                    aria-label="Retake pickup photo"
                     onClick={() => setPickupPhoto(null)}
-                    className="absolute right-2 top-2 rounded-full bg-danger p-1 text-white"
+                    className="absolute right-2 top-2 rounded-full bg-danger p-1.5 text-white shadow"
                   >
                     <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
@@ -1088,27 +1182,39 @@ export default function DeliveryDetail({ delivery, order }: DeliveryDetailProps)
                   </button>
                 </div>
               ) : (
-                <button
-                  onClick={() => pickupFileInputRef.current?.click()}
-                  className="flex w-full items-center justify-center gap-2 rounded-lg border-2 border-dashed border-borderStrong p-6 text-textMuted hover:border-borderStrong"
-                >
-                  <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
-                  </svg>
-                  Take Photo
-                </button>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <button
+                    type="button"
+                    onClick={() => pickupFileInputRef.current?.click()}
+                    disabled={isProcessingPhoto}
+                    className="flex min-h-[72px] w-full flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed border-primary/50 bg-primarySoft/40 p-4 text-sm font-bold text-primary hover:border-primary"
+                  >
+                    <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
+                    </svg>
+                    <span>{isProcessingPhoto ? 'Stamping...' : 'Take Photo'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => pickupGalleryFileInputRef.current?.click()}
+                    disabled={isProcessingPhoto}
+                    className="flex min-h-[72px] w-full flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed border-borderStrong p-4 text-sm font-semibold text-textMuted hover:border-text hover:text-text"
+                  >
+                    <span>Choose Gallery</span>
+                  </button>
+                </div>
               )}
             </div>
 
             <div className="mt-5 flex gap-3">
-              <Button variant="outline" className="flex-1" onClick={() => { setShowPickupModal(false); setPickupPhoto(null); }}>
+              <Button variant="outline" className="min-h-[44px] flex-1" onClick={() => { setShowPickupModal(false); setPickupPhoto(null); }}>
                 Cancel
               </Button>
               <Button
-                className="flex-1 bg-primary hover:bg-primaryHover"
+                className="min-h-[44px] flex-1 bg-primary hover:bg-primaryHover"
                 onClick={handlePickupConfirm}
-                disabled={!pickupPhoto || isUploading}
+                disabled={!pickupPhoto || isUploading || isProcessingPhoto}
               >
                 {isUploading ? 'Confirming...' : 'Confirm Pickup'}
               </Button>
@@ -1118,90 +1224,118 @@ export default function DeliveryDetail({ delivery, order }: DeliveryDetailProps)
       )}
 
       {showCompletionModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 sm:p-4">
           <div
             role="dialog"
             aria-modal="true"
             aria-labelledby="completion-modal-title"
-            className="w-full max-w-md rounded-xl bg-white p-6"
+            className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl sm:p-6"
           >
             <h2 id="completion-modal-title" className="text-xl font-bold text-text">Complete Delivery</h2>
             <p className="mt-1 text-sm text-textMuted">
-              Please take a photo and collect customer signature
+              Take a timestamped proof photo (auto-stamped with GPS &amp; time) and optional signature.
             </p>
 
-            <div className="mt-4">
-              <p className="text-sm font-medium text-text">Proof of Delivery Photo</p>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/*"
-                capture="environment"
-                onChange={handleFileChange}
-                className="hidden"
-              />
-              {photo ? (
-                <div className="mt-2 relative">
-                  <img src={photo} alt="Proof" className="w-full rounded-lg" />
-                  <button
-                    onClick={() => setPhoto(null)}
-                    className="absolute top-2 right-2 rounded-full bg-danger p-1 text-white"
-                  >
-                    <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                    </svg>
-                  </button>
-                </div>
-              ) : (
-                <button
-                  onClick={handlePhotoCapture}
-                  className="mt-2 flex w-full items-center justify-center gap-2 rounded-lg border-2 border-dashed border-borderStrong p-6 text-textMuted hover:border-borderStrong"
-                >
-                  <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
-                  </svg>
-                  Take Photo
-                </button>
-              )}
-            </div>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              onChange={handleFileChange}
+              className="hidden"
+            />
+            <input
+              ref={galleryFileInputRef}
+              type="file"
+              accept="image/*"
+              onChange={handleFileChange}
+              className="hidden"
+            />
 
-            <div className="mt-4">
-              <div className="flex items-center justify-between">
-                <p className="text-sm font-medium text-text">Customer Signature (optional)</p>
-                {signature && (
-                  <button onClick={clearSignature} className="text-sm text-danger">
-                    Clear
-                  </button>
+            <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <p className="text-sm font-semibold text-text">Proof of Delivery Photo</p>
+                {photo ? (
+                  <div className="relative mt-2 overflow-hidden rounded-xl border border-divider bg-surfaceMuted">
+                    <img
+                      src={photo}
+                      alt="Proof"
+                      className="max-h-40 w-full object-contain"
+                    />
+                    <button
+                      type="button"
+                      aria-label="Retake proof photo"
+                      onClick={() => setPhoto(null)}
+                      className="absolute right-2 top-2 rounded-full bg-danger p-1.5 text-white shadow"
+                    >
+                      <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                      </svg>
+                    </button>
+                  </div>
+                ) : (
+                  <div className="mt-2 flex flex-col gap-2">
+                    <button
+                      type="button"
+                      onClick={handlePhotoCapture}
+                      disabled={isProcessingPhoto}
+                      className="flex min-h-[84px] w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed border-primary/50 bg-primarySoft/40 p-4 text-sm font-bold text-primary hover:border-primary"
+                    >
+                      <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
+                      </svg>
+                      <span>{isProcessingPhoto ? 'Stamping Photo...' : 'Take Photo'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => galleryFileInputRef.current?.click()}
+                      disabled={isProcessingPhoto}
+                      className="min-h-[38px] w-full rounded-lg border border-border px-3 py-1.5 text-xs font-semibold text-textMuted hover:border-text hover:text-text"
+                    >
+                      Choose from Gallery
+                    </button>
+                  </div>
                 )}
               </div>
-              <canvas
-                ref={canvasRef}
-                width={300}
-                height={150}
-                className="mt-2 w-full rounded-lg border border-borderStrong touch-none"
-                onMouseDown={handleCanvasMouseDown}
-                onMouseMove={handleCanvasMouseMove}
-                onMouseUp={handleCanvasMouseUp}
-                onMouseLeave={handleCanvasMouseUp}
-                onTouchStart={handleCanvasTouchStart}
-                onTouchMove={handleCanvasTouchMove}
-                onTouchEnd={handleCanvasMouseUp}
-              />
+
+              <div>
+                <div className="flex items-center justify-between">
+                  <p className="text-sm font-semibold text-text">Customer Signature (optional)</p>
+                  {signature && (
+                    <button type="button" onClick={clearSignature} className="text-xs font-bold text-danger">
+                      Clear
+                    </button>
+                  )}
+                </div>
+                <canvas
+                  ref={canvasRef}
+                  width={300}
+                  height={140}
+                  className="mt-2 h-[140px] w-full rounded-xl border border-borderStrong touch-none"
+                  onMouseDown={handleCanvasMouseDown}
+                  onMouseMove={handleCanvasMouseMove}
+                  onMouseUp={handleCanvasMouseUp}
+                  onMouseLeave={handleCanvasMouseUp}
+                  onTouchStart={handleCanvasTouchStart}
+                  onTouchMove={handleCanvasTouchMove}
+                  onTouchEnd={handleCanvasMouseUp}
+                />
+              </div>
             </div>
 
-            <div className="mt-6 flex gap-3">
+            <div className="mt-5 flex gap-3">
               <Button
                 variant="outline"
-                className="flex-1"
+                className="min-h-[44px] flex-1"
                 onClick={() => setShowCompletionModal(false)}
               >
                 Cancel
               </Button>
               <Button
-                className="flex-1 bg-[#22c55e] hover:bg-[#16a34a]"
+                className="min-h-[44px] flex-1 bg-[#22c55e] hover:bg-[#16a34a]"
                 onClick={handleComplete}
-                disabled={!photo || isUploading}
+                disabled={!photo || isUploading || isProcessingPhoto}
               >
                 {isUploading ? 'Completing...' : 'Complete'}
               </Button>
@@ -1247,17 +1381,41 @@ export default function DeliveryDetail({ delivery, order }: DeliveryDetailProps)
           </Card>
         </div>
       )}
-      <div className="bg-brand-600 p-6 text-white">
+      <div className="bg-brand-600 p-5 text-white">
         <div className="flex items-center justify-between">
           <div>
-            <p className="text-[14px] font-medium opacity-90">Active Delivery</p>
-            <p className="mt-1 text-[20px] font-bold tracking-tight">
+            <p className="text-[13px] font-medium opacity-90">Active Delivery</p>
+            <p className="mt-0.5 text-[20px] font-bold tracking-tight">
               {order?.order_number ?? 'Loading...'}
             </p>
           </div>
-          <div className="rounded-lg bg-white/20 px-4 py-2">
+          <div className="rounded-lg bg-white/20 px-4 py-2 text-right">
             <p className="text-[18px] font-bold">${delivery.driver_payout.toFixed(2)}</p>
           </div>
+        </div>
+      </div>
+
+      {/* Prominent Delivery Window & Live On-Time Countdown Bar */}
+      <div className="border-b border-divider bg-white px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="grid flex-1 grid-cols-2 gap-3 text-xs sm:text-sm">
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wide text-textMuted">Pickup Window</p>
+              <p className="mt-0.5 font-bold text-text tabular-nums">{deliveryWindow.pickupWindowLabel}</p>
+            </div>
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wide text-textMuted">
+                {deliveryWindow.isScheduled ? 'Scheduled Window' : 'Deliver By'}
+              </p>
+              <p className="mt-0.5 font-bold text-text tabular-nums">{deliveryWindow.dropoffWindowLabel}</p>
+            </div>
+          </div>
+          <span
+            className={`shrink-0 rounded-full border px-3 py-1 text-xs font-extrabold tabular-nums ${WINDOW_TONE_CLASSES[deliveryWindow.tone]}`}
+          >
+            {isPickupWork ? 'Pickup: ' : 'Dropoff: '}
+            {deliveryWindow.countdownLabel}
+          </span>
         </div>
       </div>
 

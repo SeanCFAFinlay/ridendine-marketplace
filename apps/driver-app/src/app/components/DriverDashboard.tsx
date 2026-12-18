@@ -2,14 +2,15 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
-import { Car, Package, Utensils, Volume2 } from 'lucide-react';
+import { Car, Clock, MapPin, Navigation, Package, Utensils, Volume2 } from 'lucide-react';
 import type { Driver, Delivery } from '@ridendine/db';
 import type { DriverOperationsSummary, DriverShiftOperationsSummary } from '@ridendine/types';
 import { DELIVERY_STATUS_LABELS } from '@ridendine/ui';
 import { formatCurrency } from '@ridendine/utils';
 import { OfferAlert } from '@/components/offer-alert';
 import { useLocationTracker } from '@/hooks/use-location-tracker';
-import { RouteMap } from '@/components/map/route-map';
+import { RouteMap, type MapOfferPin } from '@/components/map/route-map';
+import { computeDeliveryWindow, formatShiftEndClock, type WindowSlaTone } from '@/lib/delivery-window';
 
 interface DriverDashboardProps {
   driver: Driver;
@@ -20,8 +21,16 @@ type DashboardOffer = {
   attemptId: string;
   deliveryId: string;
   pickupAddress: string;
+  pickupLat: number | null;
+  pickupLng: number | null;
   dropoffAddress: string;
+  dropoffLat: number | null;
+  dropoffLng: number | null;
+  estimatedPickupAt: string | null;
+  estimatedDropoffAt: string | null;
+  scheduledFor: string | null;
   estimatedDistanceKm: number | null;
+  estimatedPickupSeconds: number | null;
   estimatedRouteSeconds: number | null;
   estimatedPayout: number | null;
   customerTip: number | null;
@@ -29,6 +38,20 @@ type DashboardOffer = {
   storefrontName: string | null;
   expiresAt: string | null;
 };
+
+const SLA_TONE_CLASSES: Record<WindowSlaTone, string> = {
+  on_time: 'bg-successSoft text-success',
+  tight: 'bg-warningSoft text-warning',
+  overdue: 'bg-dangerSoft text-danger',
+  neutral: 'bg-surfaceMuted text-textMuted',
+};
+
+const SHIFT_WINDOW_OPTIONS: Array<{ hours: number | null; label: string }> = [
+  { hours: 2, label: '2h' },
+  { hours: 4, label: '4h' },
+  { hours: 6, label: '6h' },
+  { hours: null, label: 'Open' },
+];
 
 function formatDeliveryStatus(status?: string | null) {
   if (!status) return 'In progress';
@@ -146,8 +169,16 @@ function parseOffersPayload(json: unknown): DashboardOffer[] {
         attemptId,
         deliveryId,
         pickupAddress: typeof row.pickupAddress === 'string' ? row.pickupAddress : '',
+        pickupLat: numericOrNull(row.pickupLat),
+        pickupLng: numericOrNull(row.pickupLng),
         dropoffAddress: typeof row.dropoffAddress === 'string' ? row.dropoffAddress : '',
+        dropoffLat: numericOrNull(row.dropoffLat),
+        dropoffLng: numericOrNull(row.dropoffLng),
+        estimatedPickupAt: typeof row.estimatedPickupAt === 'string' ? row.estimatedPickupAt : null,
+        estimatedDropoffAt: typeof row.estimatedDropoffAt === 'string' ? row.estimatedDropoffAt : null,
+        scheduledFor: typeof row.scheduledFor === 'string' ? row.scheduledFor : null,
         estimatedDistanceKm: numericOrNull(row.estimatedDistanceKm),
+        estimatedPickupSeconds: numericOrNull(row.estimatedPickupSeconds),
         estimatedRouteSeconds: numericOrNull(row.estimatedRouteSeconds),
         estimatedPayout: numericOrNull(row.estimatedPayout),
         customerTip: numericOrNull(row.customerTip),
@@ -523,6 +554,7 @@ export default function DriverDashboard({ driver, activeDeliveries }: DriverDash
     parcel: boolean;
     rides: boolean;
   }>({ food: true, parcel: true, rides: true });
+  const [shiftWindowHours, setShiftWindowHours] = useState<number | null>(4);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -538,10 +570,28 @@ export default function DriverDashboard({ driver, activeDeliveries }: DriverDash
           });
         }
       }
+      const savedWindow = localStorage.getItem('ridendine_driver_shift_window');
+      if (savedWindow === 'open') {
+        setShiftWindowHours(null);
+      } else if (savedWindow) {
+        const parsedHrs = Number(savedWindow);
+        if (Number.isFinite(parsedHrs) && parsedHrs > 0) setShiftWindowHours(parsedHrs);
+      }
     } catch {
       // ignore invalid saved preferences
     }
   }, []);
+
+  const selectShiftWindow = (hours: number | null) => {
+    setShiftWindowHours(hours);
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.setItem('ridendine_driver_shift_window', hours == null ? 'open' : String(hours));
+      } catch {
+        // ignore storage quota
+      }
+    }
+  };
 
   const toggleServiceMode = (key: 'food' | 'parcel' | 'rides') => {
     setServiceModes((prev) => {
@@ -607,6 +657,62 @@ export default function DriverDashboard({ driver, activeDeliveries }: DriverDash
         ? 'Waiting in the offer queue'
         : 'Start shift to receive offers';
   const activeShiftDeliveries = shiftSummary?.activeDeliveries ?? [];
+  const plannedShiftEnd = formatShiftEndClock(shiftSummary?.shiftStartedAt, shiftWindowHours);
+  const currentDeliveryWindow = currentDelivery
+    ? computeDeliveryWindow(
+        {
+          status: currentDelivery.status,
+          createdAt: currentDelivery.created_at,
+          estimatedPickupAt: currentDelivery.estimated_pickup_at,
+          etaPickupAt: currentDelivery.eta_pickup_at,
+          estimatedDropoffAt: currentDelivery.estimated_dropoff_at,
+          etaDropoffAt: currentDelivery.eta_dropoff_at,
+          routeToPickupSeconds: currentDelivery.route_to_pickup_seconds,
+          routeToDropoffSeconds: currentDelivery.route_to_dropoff_seconds,
+        },
+        nowMs
+      )
+    : null;
+
+  const mapOfferPins: MapOfferPin[] = pendingOffers
+    .filter((o) => typeof o.pickupLat === 'number' && typeof o.pickupLng === 'number')
+    .map((o) => ({
+      id: o.attemptId,
+      lat: o.pickupLat as number,
+      lng: o.pickupLng as number,
+      label: o.storefrontName || o.pickupAddress || `Order ${o.orderNumber ?? o.deliveryId.slice(0, 6)}`,
+      payoutLabel: o.estimatedPayout != null ? formatMoney(o.estimatedPayout) : undefined,
+    }));
+
+  const hasLiveGpsFix =
+    typeof locationTracker.lastLocation?.lat === 'number' &&
+    typeof locationTracker.lastLocation?.lng === 'number';
+
+  const openQuickNav = (provider: 'google' | 'waze') => {
+    if (!currentDelivery) return;
+    const isPickup =
+      currentDelivery.status === 'assigned' ||
+      currentDelivery.status === 'accepted' ||
+      currentDelivery.status === 'en_route_to_pickup' ||
+      currentDelivery.status === 'arrived_at_pickup';
+    const lat = isPickup ? currentDelivery.pickup_lat : currentDelivery.dropoff_lat;
+    const lng = isPickup ? currentDelivery.pickup_lng : currentDelivery.dropoff_lng;
+    const addr = isPickup ? currentDelivery.pickup_address : currentDelivery.dropoff_address;
+    const hasCoords = typeof lat === 'number' && Number.isFinite(lat) && typeof lng === 'number' && Number.isFinite(lng);
+    if (provider === 'waze') {
+      const target = hasCoords
+        ? `https://waze.com/ul?ll=${lat},${lng}&navigate=yes`
+        : `https://waze.com/ul?q=${encodeURIComponent(addr)}&navigate=yes`;
+      window.open(target, '_blank');
+      return;
+    }
+    const dest = hasCoords ? `${lat},${lng}` : encodeURIComponent(addr);
+    if (typeof navigator !== 'undefined' && /android/i.test(navigator.userAgent)) {
+      window.location.href = `google.navigation:q=${dest}`;
+    } else {
+      window.open(`https://www.google.com/maps/dir/?api=1&destination=${dest}&travelmode=driving`, '_blank');
+    }
+  };
 
   return (
     <div className="space-y-4">
@@ -678,7 +784,7 @@ export default function DriverDashboard({ driver, activeDeliveries }: DriverDash
             data-testid="driver-online-toggle"
             onClick={toggleShiftStatus}
             disabled={isTogglingStatus || showShiftEndBlock}
-            className={`w-full md:w-auto rounded-xl px-5 py-3.5 text-base sm:text-sm font-semibold transition-all disabled:opacity-60 ${
+            className={`w-full md:w-auto shrink-0 whitespace-nowrap rounded-xl px-6 py-3 text-sm sm:text-base font-bold transition-all disabled:opacity-60 ${
               isOnShift
                 ? 'bg-text text-white hover:bg-text/90'
                 : 'bg-primary text-white hover:bg-primaryHover'
@@ -694,60 +800,93 @@ export default function DriverDashboard({ driver, activeDeliveries }: DriverDash
           </p>
         )}
 
-        {/* Multi-service job toggles: Food Delivery, Parcel/Courier, Passenger Rides */}
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-divider bg-surfaceMuted/70 p-2.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="px-1 text-xs font-bold uppercase tracking-wide text-textMuted">
-              Accepting:
-            </span>
+        {/* Multi-service job toggles + Shift Window + Test Alert */}
+        <div className="mt-3 flex flex-col gap-2 rounded-xl border border-divider bg-surfaceMuted/70 p-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="px-1 text-[11px] font-bold uppercase tracking-wide text-textMuted">
+                Accepting:
+              </span>
+              <button
+                type="button"
+                onClick={() => toggleServiceMode('food')}
+                aria-pressed={serviceModes.food}
+                className={`inline-flex min-h-[36px] items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-bold transition-colors ${
+                  serviceModes.food
+                    ? 'border-primary bg-primarySoft text-primary'
+                    : 'border-border bg-white text-textMuted'
+                }`}
+              >
+                <Utensils className="h-3.5 w-3.5" />
+                <span>Food</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => toggleServiceMode('parcel')}
+                aria-pressed={serviceModes.parcel}
+                className={`inline-flex min-h-[36px] items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-bold transition-colors ${
+                  serviceModes.parcel
+                    ? 'border-info bg-infoSoft text-info'
+                    : 'border-border bg-white text-textMuted'
+                }`}
+              >
+                <Package className="h-3.5 w-3.5" />
+                <span>Parcels</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => toggleServiceMode('rides')}
+                aria-pressed={serviceModes.rides}
+                className={`inline-flex min-h-[36px] items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-bold transition-colors ${
+                  serviceModes.rides
+                    ? 'border-success bg-successSoft text-success'
+                    : 'border-border bg-white text-textMuted'
+                }`}
+              >
+                <Car className="h-3.5 w-3.5" />
+                <span>Rides</span>
+              </button>
+            </div>
             <button
               type="button"
-              onClick={() => toggleServiceMode('food')}
-              aria-pressed={serviceModes.food}
-              className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs sm:text-sm font-bold transition-colors ${
-                serviceModes.food
-                  ? 'border-primary bg-primarySoft text-primary'
-                  : 'border-border bg-white text-textMuted'
-              }`}
+              onClick={triggerTestDriverAlert}
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-border bg-white px-2.5 py-1 text-xs font-semibold text-textMuted hover:border-primary hover:text-text transition-colors"
             >
-              <Utensils className="h-4 w-4" />
-              <span>Food Delivery</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => toggleServiceMode('parcel')}
-              aria-pressed={serviceModes.parcel}
-              className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs sm:text-sm font-bold transition-colors ${
-                serviceModes.parcel
-                  ? 'border-info bg-infoSoft text-info'
-                  : 'border-border bg-white text-textMuted'
-              }`}
-            >
-              <Package className="h-4 w-4" />
-              <span>Parcels &amp; Errands</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => toggleServiceMode('rides')}
-              aria-pressed={serviceModes.rides}
-              className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs sm:text-sm font-bold transition-colors ${
-                serviceModes.rides
-                  ? 'border-success bg-successSoft text-success'
-                  : 'border-border bg-white text-textMuted'
-              }`}
-            >
-              <Car className="h-4 w-4" />
-              <span>Passenger Rides</span>
+              <Volume2 className="h-3.5 w-3.5 text-primary" />
+              <span>Test Alert</span>
             </button>
           </div>
-          <button
-            type="button"
-            onClick={triggerTestDriverAlert}
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-border bg-white px-3 py-1.5 text-xs sm:text-sm font-semibold text-textMuted hover:border-primary hover:text-text transition-colors"
-          >
-            <Volume2 className="h-4 w-4 text-primary" />
-            <span>Test Alert</span>
-          </button>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-divider/70 pt-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="inline-flex items-center gap-1 px-1 text-[11px] font-bold uppercase tracking-wide text-textMuted">
+                <Clock className="h-3.5 w-3.5" />
+                Shift Window:
+              </span>
+              {SHIFT_WINDOW_OPTIONS.map((opt) => {
+                const active = shiftWindowHours === opt.hours;
+                return (
+                  <button
+                    key={opt.label}
+                    type="button"
+                    onClick={() => selectShiftWindow(opt.hours)}
+                    className={`min-h-[30px] rounded-md border px-2.5 py-0.5 text-xs font-bold transition-colors ${
+                      active
+                        ? 'border-text bg-text text-white'
+                        : 'border-border bg-white text-textMuted hover:border-text'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+            <span className="text-xs font-semibold text-textMuted tabular-nums">
+              {plannedShiftEnd
+                ? `${isOnShift ? 'Planned end' : 'Est. end if started now'}: ${plannedShiftEnd}`
+                : 'Open-ended shift'}
+            </span>
+          </div>
         </div>
 
         <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -777,6 +916,78 @@ export default function DriverDashboard({ driver, activeDeliveries }: DriverDash
         </div>
       </section>
 
+      {/* Always-on Live Dispatch Map so drivers see GPS, active route, and open offers at all times */}
+      <section className="rounded-2xl border border-divider bg-white p-4 shadow-sm" aria-label="Live Dispatch Map">
+        <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <MapPin className="h-4 w-4 text-[#0d9488]" />
+            <h2 className="text-base font-bold text-text">Live Dispatch Map</h2>
+            <span
+              className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                hasLiveGpsFix
+                  ? 'bg-successSoft text-success'
+                  : 'bg-warningSoft text-warning'
+              }`}
+            >
+              {hasLiveGpsFix ? 'GPS Live' : isOnline ? 'Acquiring GPS...' : 'Hamilton Zone'}
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={locationTracker.startTracking}
+              disabled={locationTracker.isPosting}
+              className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-border bg-surfaceMuted px-2.5 py-1 text-xs font-semibold text-text hover:border-primary disabled:opacity-50"
+            >
+              <span>{locationTracker.isPosting ? 'Updating...' : 'Refresh GPS'}</span>
+            </button>
+            {currentDelivery && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => openQuickNav('google')}
+                  className="inline-flex min-h-[34px] items-center gap-1 rounded-lg bg-info px-2.5 py-1 text-xs font-bold text-white hover:opacity-90"
+                >
+                  <Navigation className="h-3.5 w-3.5" />
+                  <span>Google Maps</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openQuickNav('waze')}
+                  className="inline-flex min-h-[34px] items-center gap-1 rounded-lg bg-[#0d9488] px-2.5 py-1 text-xs font-bold text-white hover:opacity-90"
+                >
+                  <Navigation className="h-3.5 w-3.5" />
+                  <span>Waze</span>
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+
+        <div className="overflow-hidden rounded-xl border border-divider">
+          <RouteMap
+            pickupLat={currentDelivery?.pickup_lat}
+            pickupLng={currentDelivery?.pickup_lng}
+            pickupAddress={currentDelivery?.pickup_address}
+            dropoffLat={currentDelivery?.dropoff_lat}
+            dropoffLng={currentDelivery?.dropoff_lng}
+            dropoffAddress={currentDelivery?.dropoff_address}
+            driverLat={locationTracker.lastLocation?.lat}
+            driverLng={locationTracker.lastLocation?.lng}
+            polyline={currentDelivery?.route_to_dropoff_polyline ?? currentDelivery?.route_to_pickup_polyline}
+            offerMarkers={!currentDelivery ? mapOfferPins : undefined}
+            etaBadge={
+              currentDeliveryWindow
+                ? `Deliver by ${currentDeliveryWindow.dropoffWindowLabel} • ${currentDeliveryWindow.countdownLabel}`
+                : mapOfferPins.length > 0
+                  ? `${mapOfferPins.length} open offer${mapOfferPins.length === 1 ? '' : 's'} nearby`
+                  : null
+            }
+            className="h-56 w-full"
+          />
+        </div>
+      </section>
+
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1.35fr)_minmax(340px,0.85fr)]">
         <div className="space-y-4">
           <section className="rounded-2xl border border-divider bg-white p-5 shadow-sm">
@@ -797,10 +1008,32 @@ export default function DriverDashboard({ driver, activeDeliveries }: DriverDash
               <div className="mt-5 rounded-2xl border-2 border-primary bg-white p-5 shadow-sm">
                 <div className="flex items-center justify-between gap-3">
                   <h3 className="text-base font-bold text-text">Active Delivery</h3>
-                  <span className="rounded-full bg-[#fff0e8] px-3 py-1 text-xs font-semibold text-primary">
-                    {formatDeliveryStatus(currentDelivery.status)}
-                  </span>
+                  <div className="flex items-center gap-1.5">
+                    {currentDeliveryWindow && (
+                      <span className={`rounded-full px-2.5 py-1 text-xs font-bold tabular-nums ${SLA_TONE_CLASSES[currentDeliveryWindow.tone]}`}>
+                        {currentDeliveryWindow.countdownLabel}
+                      </span>
+                    )}
+                    <span className="rounded-full bg-[#fff0e8] px-3 py-1 text-xs font-semibold text-primary">
+                      {formatDeliveryStatus(currentDelivery.status)}
+                    </span>
+                  </div>
                 </div>
+
+                {currentDeliveryWindow && (
+                  <div className="mt-3 grid grid-cols-2 gap-2 rounded-xl border border-divider bg-surfaceMuted/80 p-2.5 text-xs">
+                    <div>
+                      <p className="font-semibold uppercase tracking-wide text-textMuted">Pickup Window</p>
+                      <p className="mt-0.5 font-bold text-text tabular-nums">{currentDeliveryWindow.pickupWindowLabel}</p>
+                    </div>
+                    <div>
+                      <p className="font-semibold uppercase tracking-wide text-textMuted">
+                        {currentDeliveryWindow.isScheduled ? 'Scheduled Window' : 'Deliver By'}
+                      </p>
+                      <p className="mt-0.5 font-bold text-text tabular-nums">{currentDeliveryWindow.dropoffWindowLabel}</p>
+                    </div>
+                  </div>
+                )}
 
                 <div className="mt-4 space-y-3">
                   <div className="flex items-start gap-3">
@@ -1001,7 +1234,19 @@ export default function DriverDashboard({ driver, activeDeliveries }: DriverDash
 
             {!offersLoading && !offersError && pendingOffers.length > 0 && (
               <div className="mt-4 space-y-3">
-                {pendingOffers.map((offer) => (
+                {pendingOffers.map((offer) => {
+                  const offerWindow = computeDeliveryWindow(
+                    {
+                      status: 'assigned',
+                      estimatedPickupAt: offer.estimatedPickupAt,
+                      estimatedDropoffAt: offer.estimatedDropoffAt,
+                      scheduledFor: offer.scheduledFor,
+                      routeToPickupSeconds: offer.estimatedPickupSeconds,
+                      routeToDropoffSeconds: offer.estimatedRouteSeconds,
+                    },
+                    nowMs
+                  );
+                  return (
                   <div key={offer.attemptId} className="rounded-xl border border-divider p-4">
                     <div className="flex items-start justify-between gap-3">
                       <div>
@@ -1017,6 +1262,18 @@ export default function DriverDashboard({ driver, activeDeliveries }: DriverDash
                         {offer.customerTip !== null && (
                           <p className="text-xs text-textSubtle">Tip {formatMoney(offer.customerTip)}</p>
                         )}
+                      </div>
+                    </div>
+                    <div className="mt-2.5 grid grid-cols-2 gap-2 rounded-lg bg-surfaceMuted/80 px-2.5 py-2 text-xs">
+                      <div>
+                        <p className="font-semibold text-textMuted">Pickup Window</p>
+                        <p className="font-bold text-text tabular-nums">{offerWindow.pickupWindowLabel}</p>
+                      </div>
+                      <div>
+                        <p className="font-semibold text-textMuted">
+                          {offerWindow.isScheduled ? 'Scheduled By' : 'Deliver By'}
+                        </p>
+                        <p className="font-bold text-text tabular-nums">{offerWindow.dropoffWindowLabel}</p>
                       </div>
                     </div>
                     <div className="mt-3 grid gap-2 text-xs text-textMuted sm:grid-cols-3">
@@ -1035,7 +1292,8 @@ export default function DriverDashboard({ driver, activeDeliveries }: DriverDash
                       <p><span className="font-semibold text-text">Dropoff:</span> {offer.dropoffAddress || 'Dropoff pending'}</p>
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </section>

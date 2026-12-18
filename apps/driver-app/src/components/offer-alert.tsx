@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from 'react';
 import { Button, type LiveIndicatorStatus } from '@ridendine/ui';
 import { createBrowserClient } from '@ridendine/db';
 import { formatCurrency } from '@ridendine/utils';
+import { computeDeliveryWindow } from '@/lib/delivery-window';
 
 type ServiceJobType = 'food_delivery' | 'parcel_delivery' | 'passenger_ride';
 
@@ -19,6 +20,9 @@ interface DeliveryOffer {
   customerTip: number | null;
   orderNumber: string | null;
   storefrontName: string | null;
+  estimatedPickupAt: string | null;
+  estimatedDropoffAt: string | null;
+  scheduledFor: string | null;
   expiresAt: string;
 }
 
@@ -111,6 +115,12 @@ function mapBroadcastToOffer(payload: Record<string, unknown>): DeliveryOffer | 
     rawJobType === 'parcel_delivery' || rawJobType === 'passenger_ride'
       ? rawJobType
       : 'food_delivery';
+  const estimatedPickupAt =
+    typeof payload.estimatedPickupAt === 'string' ? payload.estimatedPickupAt : null;
+  const estimatedDropoffAt =
+    typeof payload.estimatedDropoffAt === 'string' ? payload.estimatedDropoffAt : null;
+  const scheduledFor =
+    typeof payload.scheduledFor === 'string' ? payload.scheduledFor : null;
   return {
     id: attemptId,
     deliveryId,
@@ -123,6 +133,9 @@ function mapBroadcastToOffer(payload: Record<string, unknown>): DeliveryOffer | 
     customerTip,
     orderNumber,
     storefrontName,
+    estimatedPickupAt,
+    estimatedDropoffAt,
+    scheduledFor,
     expiresAt,
   };
 }
@@ -395,6 +408,13 @@ export function OfferAlert({ driverId, isOnline, onChannelStatus }: OfferAlertPr
   if (!offer) return null;
 
   const jobMeta = JOB_TYPE_META[offer.jobType];
+  const windowInfo = computeDeliveryWindow({
+    status: 'assigned',
+    estimatedPickupAt: offer.estimatedPickupAt,
+    estimatedDropoffAt: offer.estimatedDropoffAt,
+    scheduledFor: offer.scheduledFor,
+    routeToDropoffSeconds: offer.routeSeconds,
+  });
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3 sm:p-4">
@@ -410,6 +430,22 @@ export function OfferAlert({ driverId, isOnline, onChannelStatus }: OfferAlertPr
             ) : null}
           </div>
           <CountdownBadge secondsLeft={secondsLeft} />
+        </div>
+
+        {/* Pickup & Delivery Window strip */}
+        <div className="mb-3 grid grid-cols-2 gap-2 rounded-xl border border-divider bg-surfaceMuted/80 p-2.5 text-xs">
+          <div>
+            <p className="font-semibold uppercase tracking-wide text-textMuted">
+              {offer.jobType === 'passenger_ride' ? 'Pickup Window' : 'Pickup By'}
+            </p>
+            <p className="mt-0.5 font-bold text-text tabular-nums">{windowInfo.pickupWindowLabel}</p>
+          </div>
+          <div>
+            <p className="font-semibold uppercase tracking-wide text-textMuted">
+              {offer.jobType === 'passenger_ride' ? 'Dropoff ETA' : windowInfo.isScheduled ? 'Scheduled Window' : 'Deliver By'}
+            </p>
+            <p className="mt-0.5 font-bold text-text tabular-nums">{windowInfo.dropoffWindowLabel}</p>
+          </div>
         </div>
 
         <RouteDisplay

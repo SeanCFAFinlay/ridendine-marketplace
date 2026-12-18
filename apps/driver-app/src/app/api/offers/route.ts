@@ -17,14 +17,25 @@ export const dynamic = 'force-dynamic';
 type OfferOrder = {
   order_number?: string | null;
   tip?: number | string | null;
+  estimated_ready_at?: string | null;
+  scheduled_for?: string | null;
   storefront?: { name?: string | null } | Array<{ name?: string | null }> | null;
 };
 
 type OfferDelivery = {
   id?: string | null;
   pickup_address?: string | null;
+  pickup_lat?: number | string | null;
+  pickup_lng?: number | string | null;
   dropoff_address?: string | null;
+  dropoff_lat?: number | string | null;
+  dropoff_lng?: number | string | null;
+  estimated_pickup_at?: string | null;
+  eta_pickup_at?: string | null;
+  estimated_dropoff_at?: string | null;
+  eta_dropoff_at?: string | null;
   distance_km?: number | string | null;
+  route_to_pickup_seconds?: number | string | null;
   route_to_dropoff_seconds?: number | string | null;
   driver_payout?: number | string | null;
   orders?: OfferOrder | OfferOrder[] | null;
@@ -60,8 +71,16 @@ function mapOfferForDriver(row: AssignmentOfferRow) {
     attemptId: row.id ?? '',
     deliveryId: delivery?.id ?? row.delivery_id ?? '',
     pickupAddress: delivery?.pickup_address ?? '',
+    pickupLat: numericOrNull(delivery?.pickup_lat),
+    pickupLng: numericOrNull(delivery?.pickup_lng),
     dropoffAddress: delivery?.dropoff_address ?? '',
+    dropoffLat: numericOrNull(delivery?.dropoff_lat),
+    dropoffLng: numericOrNull(delivery?.dropoff_lng),
+    estimatedPickupAt: delivery?.eta_pickup_at ?? delivery?.estimated_pickup_at ?? order?.estimated_ready_at ?? null,
+    estimatedDropoffAt: order?.scheduled_for ?? delivery?.eta_dropoff_at ?? delivery?.estimated_dropoff_at ?? null,
+    scheduledFor: order?.scheduled_for ?? null,
     estimatedDistanceKm: numericOrNull(delivery?.distance_km),
+    estimatedPickupSeconds: numericOrNull(delivery?.route_to_pickup_seconds),
     estimatedRouteSeconds: numericOrNull(delivery?.route_to_dropoff_seconds),
     estimatedPayout: numericOrNull(delivery?.driver_payout),
     customerTip: numericOrNull(order?.tip),
@@ -92,14 +111,25 @@ export async function GET() {
         delivery:deliveries (
           id,
           pickup_address,
+          pickup_lat,
+          pickup_lng,
           dropoff_address,
+          dropoff_lat,
+          dropoff_lng,
+          estimated_pickup_at,
+          eta_pickup_at,
+          estimated_dropoff_at,
+          eta_dropoff_at,
           distance_km,
+          route_to_pickup_seconds,
           route_to_dropoff_seconds,
           driver_payout,
           orders!inner (
             order_number,
             total,
             tip,
+            estimated_ready_at,
+            scheduled_for,
             storefront:chef_storefronts (name)
           )
         )

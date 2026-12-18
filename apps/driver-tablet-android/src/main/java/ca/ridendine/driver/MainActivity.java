@@ -58,7 +58,7 @@ import android.widget.Toast;
 public class MainActivity extends Activity {
     private static final String START_URL = "https://driver.ridendine.ca/";
     private static final String ALLOWED_HOST = "driver.ridendine.ca";
-    private static final String APP_VERSION = "1.0.0";
+    private static final String APP_VERSION = "1.1.0";
     private static final int REQ_RUNTIME_PERMS = 3001;
     private static final int REQ_FILE_CHOOSER = 3002;
 
@@ -322,6 +322,7 @@ public class MainActivity extends Activity {
                 contentIntent.addCategory(Intent.CATEGORY_OPENABLE);
                 contentIntent.setType("image/*");
 
+                boolean captureRequested = fileChooserParams != null && fileChooserParams.isCaptureEnabled();
                 Intent cameraIntent = null;
                 try {
                     ContentValues values = new ContentValues();
@@ -333,14 +334,20 @@ public class MainActivity extends Activity {
                     if (pendingCameraUri != null) {
                         cameraIntent = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
                         cameraIntent.putExtra(MediaStore.EXTRA_OUTPUT, pendingCameraUri);
+                        cameraIntent.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
                     }
                 } catch (Exception ignored) {}
 
-                Intent chooser = Intent.createChooser(contentIntent, "Upload Proof Photo");
-                if (cameraIntent != null) {
-                    chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS, new Intent[]{cameraIntent});
-                }
                 try {
+                    // Direct 1-tap camera launch when driver taps "Take Photo" (capture="environment")
+                    if (captureRequested && cameraIntent != null && cameraIntent.resolveActivity(getPackageManager()) != null) {
+                        startActivityForResult(cameraIntent, REQ_FILE_CHOOSER);
+                        return true;
+                    }
+                    Intent chooser = Intent.createChooser(contentIntent, "Select Proof Photo");
+                    if (cameraIntent != null) {
+                        chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS, new Intent[]{cameraIntent});
+                    }
                     startActivityForResult(chooser, REQ_FILE_CHOOSER);
                     return true;
                 } catch (Exception e) {
@@ -358,7 +365,7 @@ public class MainActivity extends Activity {
                 String scheme = uri.getScheme() != null ? uri.getScheme().toLowerCase() : "";
                 String host = uri.getHost() != null ? uri.getHost().toLowerCase() : "";
 
-                // Open Maps navigation, Phone calls, and SMS natively
+                // Open Maps navigation, Phone calls, and SMS natively (with browser fallback if Maps/Waze app isn't installed)
                 if ("tel".equals(scheme)
                         || "sms".equals(scheme)
                         || "mailto".equals(scheme)
@@ -371,7 +378,20 @@ public class MainActivity extends Activity {
                         || host.contains("waze.com")) {
                     try {
                         startActivity(new Intent(Intent.ACTION_VIEW, uri));
-                    } catch (Exception ignored) {}
+                    } catch (Exception ex) {
+                        try {
+                            if ("google.navigation".equals(scheme)) {
+                                String ssp = uri.getSchemeSpecificPart();
+                                String dest = ssp != null && ssp.startsWith("q=") ? ssp.substring(2) : (ssp != null ? ssp : "");
+                                Uri fallback = Uri.parse("https://www.google.com/maps/dir/?api=1&destination=" + Uri.encode(dest) + "&travelmode=driving");
+                                startActivity(new Intent(Intent.ACTION_VIEW, fallback));
+                            } else if ("waze".equals(scheme)) {
+                                String q = uri.getQuery();
+                                Uri fallback = Uri.parse("https://waze.com/ul" + (q != null ? "?" + q : ""));
+                                startActivity(new Intent(Intent.ACTION_VIEW, fallback));
+                            }
+                        } catch (Exception ignored2) {}
+                    }
                     return true;
                 }
 

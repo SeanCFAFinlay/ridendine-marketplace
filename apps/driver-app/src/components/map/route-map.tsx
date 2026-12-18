@@ -1,9 +1,18 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useCallback } from 'react';
 import type * as LeafletNS from 'leaflet';
 import { decodePolyline } from '@ridendine/routing';
 import { DEFAULT_SERVICE_REGION_CENTER } from '@ridendine/engine';
+import { Crosshair, Maximize2 } from 'lucide-react';
+
+export interface MapOfferPin {
+  id: string;
+  lat: number;
+  lng: number;
+  label: string;
+  payoutLabel?: string;
+}
 
 export interface RouteMapProps {
   pickupLat?: number | null;
@@ -15,6 +24,9 @@ export interface RouteMapProps {
   driverLat?: number | null;
   driverLng?: number | null;
   polyline?: string | null;
+  offerMarkers?: MapOfferPin[];
+  etaBadge?: string | null;
+  showControls?: boolean;
   className?: string;
 }
 
@@ -28,6 +40,9 @@ export function RouteMap({
   driverLat,
   driverLng,
   polyline,
+  offerMarkers,
+  etaBadge,
+  showControls = true,
   className,
 }: RouteMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -36,6 +51,8 @@ export function RouteMap({
   const pickupMarkerRef = useRef<LeafletNS.Marker | null>(null);
   const dropoffMarkerRef = useRef<LeafletNS.Marker | null>(null);
   const driverMarkerRef = useRef<LeafletNS.Marker | null>(null);
+  const offerMarkersRef = useRef<LeafletNS.Marker[]>([]);
+  const boundsPointsRef = useRef<LeafletNS.LatLng[]>([]);
   const [L, setL] = useState<typeof LeafletNS | null>(null);
 
   // Load Leaflet on client side only
@@ -66,12 +83,12 @@ export function RouteMap({
 
     mapRef.current = map;
 
-    // Invalidate size once rendered in case container size shifted
-    setTimeout(() => {
+    const timer = setTimeout(() => {
       map.invalidateSize();
-    }, 150);
+    }, 180);
 
     return () => {
+      clearTimeout(timer);
       if (mapRef.current) {
         mapRef.current.remove();
         mapRef.current = null;
@@ -80,6 +97,7 @@ export function RouteMap({
       pickupMarkerRef.current = null;
       dropoffMarkerRef.current = null;
       driverMarkerRef.current = null;
+      offerMarkersRef.current = [];
     };
   }, [L]);
 
@@ -105,49 +123,64 @@ export function RouteMap({
       map.removeLayer(driverMarkerRef.current);
       driverMarkerRef.current = null;
     }
+    for (const m of offerMarkersRef.current) {
+      map.removeLayer(m);
+    }
+    offerMarkersRef.current = [];
 
     const boundsPoints: LeafletNS.LatLng[] = [];
 
-    // Custom Icon Creators using DivIcons (CSS styled, zero external image assets required)
     const createPickupIcon = () =>
       L.divIcon({
         className: 'route-pickup-marker',
         html: `
-          <div style="background:#16a34a;color:#fff;border-radius:20px;padding:4px 8px;font-size:11px;font-weight:700;display:flex;align-items:center;gap:4px;box-shadow:0 3px 6px rgba(0,0,0,0.3);border:2px solid #fff;white-space:nowrap;">
+          <div style="background:#16a34a;color:#fff;border-radius:20px;padding:4px 9px;font-size:11px;font-weight:700;display:flex;align-items:center;gap:4px;box-shadow:0 3px 6px rgba(0,0,0,0.3);border:2px solid #fff;white-space:nowrap;">
             <svg width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"/></svg>
             <span>Pickup</span>
-          </div>
-        `,
-        iconSize: [68, 26],
-        iconAnchor: [34, 13],
-      });
-
-    const createDropoffIcon = () =>
-      L.divIcon({
-        className: 'route-dropoff-marker',
-        html: `
-          <div style="background:#EA5B26;color:#fff;border-radius:20px;padding:4px 8px;font-size:11px;font-weight:700;display:flex;align-items:center;gap:4px;box-shadow:0 3px 6px rgba(0,0,0,0.3);border:2px solid #fff;white-space:nowrap;">
-            <svg width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
-            <span>Dropoff</span>
           </div>
         `,
         iconSize: [72, 26],
         iconAnchor: [36, 13],
       });
 
+    const createDropoffIcon = () =>
+      L.divIcon({
+        className: 'route-dropoff-marker',
+        html: `
+          <div style="background:#EA5B26;color:#fff;border-radius:20px;padding:4px 9px;font-size:11px;font-weight:700;display:flex;align-items:center;gap:4px;box-shadow:0 3px 6px rgba(0,0,0,0.3);border:2px solid #fff;white-space:nowrap;">
+            <svg width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+            <span>Dropoff</span>
+          </div>
+        `,
+        iconSize: [76, 26],
+        iconAnchor: [38, 13],
+      });
+
     const createDriverIcon = () =>
       L.divIcon({
         className: 'route-driver-marker',
         html: `
-          <div style="position:relative;width:32px;height:32px;display:flex;align-items:center;justify-content:center;">
-            <span style="position:absolute;width:32px;height:32px;border-radius:50%;background:rgba(37,99,235,0.3);animation:ping 1.8s cubic-bezier(0,0,0.2,1) infinite;"></span>
-            <div style="background:#2563eb;color:#fff;border-radius:50%;width:22px;height:22px;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(0,0,0,0.4);border:2.5px solid #fff;z-index:2;">
-              <svg width="12" height="12" fill="currentColor" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/></svg>
+          <div style="position:relative;width:34px;height:34px;display:flex;align-items:center;justify-content:center;">
+            <span style="position:absolute;width:34px;height:34px;border-radius:50%;background:rgba(13,148,136,0.32);"></span>
+            <div style="background:#0d9488;color:#fff;border-radius:50%;width:22px;height:22px;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(0,0,0,0.45);border:2.5px solid #fff;z-index:2;">
+              <svg width="12" height="12" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2L4.5 20.29l.71.71L12 18l6.79 3 .71-.71z"/></svg>
             </div>
           </div>
         `,
-        iconSize: [32, 32],
-        iconAnchor: [16, 16],
+        iconSize: [34, 34],
+        iconAnchor: [17, 17],
+      });
+
+    const createOfferIcon = (payout?: string) =>
+      L.divIcon({
+        className: 'route-offer-marker',
+        html: `
+          <div style="background:#0f172a;color:#2dd4bf;border-radius:16px;padding:3px 8px;font-size:11px;font-weight:800;box-shadow:0 3px 8px rgba(0,0,0,0.35);border:2px solid #2dd4bf;white-space:nowrap;">
+            ${payout ? payout : 'Offer'}
+          </div>
+        `,
+        iconSize: [64, 24],
+        iconAnchor: [32, 12],
       });
 
     // 1. Pickup Marker
@@ -158,7 +191,7 @@ export function RouteMap({
       marker.bindPopup(`
         <div style="font-family: inherit; font-size: 13px;">
           <strong style="color: #16a34a;">Pickup Location</strong><br/>
-          <span>${pickupAddress || 'Restaurant'}</span>
+          <span>${pickupAddress || 'Pickup'}</span>
         </div>
       `);
       pickupMarkerRef.current = marker;
@@ -172,27 +205,43 @@ export function RouteMap({
       marker.bindPopup(`
         <div style="font-family: inherit; font-size: 13px;">
           <strong style="color: #EA5B26;">Dropoff Location</strong><br/>
-          <span>${dropoffAddress || 'Customer Address'}</span>
+          <span>${dropoffAddress || 'Dropoff'}</span>
         </div>
       `);
       dropoffMarkerRef.current = marker;
     }
 
-    // 3. Driver GPS Marker
+    // 3. Pending Offer Pins (Dashboard Live Map)
+    if (Array.isArray(offerMarkers) && offerMarkers.length > 0) {
+      for (const pin of offerMarkers) {
+        if (!Number.isFinite(pin.lat) || !Number.isFinite(pin.lng)) continue;
+        const pos = L.latLng(pin.lat, pin.lng);
+        boundsPoints.push(pos);
+        const marker = L.marker(pos, { icon: createOfferIcon(pin.payoutLabel) }).addTo(map);
+        marker.bindPopup(`
+          <div style="font-family: inherit; font-size: 13px;">
+            <strong>${pin.label}</strong>${pin.payoutLabel ? `<br/><span style="color:#16a34a;font-weight:700;">${pin.payoutLabel}</span>` : ''}
+          </div>
+        `);
+        offerMarkersRef.current.push(marker);
+      }
+    }
+
+    // 4. Driver GPS Marker
     if (typeof driverLat === 'number' && typeof driverLng === 'number' && Number.isFinite(driverLat) && Number.isFinite(driverLng)) {
       const driverPos = L.latLng(driverLat, driverLng);
       boundsPoints.push(driverPos);
       const marker = L.marker(driverPos, { icon: createDriverIcon() }).addTo(map);
       marker.bindPopup(`
         <div style="font-family: inherit; font-size: 13px;">
-          <strong style="color: #2563eb;">Your Location (GPS)</strong><br/>
+          <strong style="color: #0d9488;">Your Location (GPS)</strong><br/>
           <span style="font-size: 11px; color: #6b7280;">${driverLat.toFixed(5)}, ${driverLng.toFixed(5)}</span>
         </div>
       `);
       driverMarkerRef.current = marker;
     }
 
-    // 4. Route Polyline
+    // 5. Route Polyline
     if (polyline) {
       try {
         const decoded = decodePolyline(polyline);
@@ -208,50 +257,96 @@ export function RouteMap({
           routeLayerRef.current = line;
         }
       } catch {
-        // Fall back to connecting available points if decoding fails
+        // Fall back below
       }
     }
 
-    // Fallback connecting polyline if decoded line wasn't drawn
-    if (!routeLayerRef.current && boundsPoints.length >= 2) {
+    if (!routeLayerRef.current && (pickupLat != null || dropoffLat != null)) {
       const fallbackPoints: LeafletNS.LatLng[] = [];
-      if (driverLat != null && driverLng != null) fallbackPoints.push(L.latLng(driverLat, driverLng));
-      if (pickupLat != null && pickupLng != null) fallbackPoints.push(L.latLng(pickupLat, pickupLng));
-      if (dropoffLat != null && dropoffLng != null) fallbackPoints.push(L.latLng(dropoffLat, dropoffLng));
+      if (typeof driverLat === 'number' && typeof driverLng === 'number') fallbackPoints.push(L.latLng(driverLat, driverLng));
+      if (typeof pickupLat === 'number' && typeof pickupLng === 'number') fallbackPoints.push(L.latLng(pickupLat, pickupLng));
+      if (typeof dropoffLat === 'number' && typeof dropoffLng === 'number') fallbackPoints.push(L.latLng(dropoffLat, dropoffLng));
 
       if (fallbackPoints.length >= 2) {
         const line = L.polyline(fallbackPoints, {
           color: '#EA5B26',
           weight: 4,
-          opacity: 0.8,
+          opacity: 0.85,
           dashArray: '8, 8',
         }).addTo(map);
         routeLayerRef.current = line;
       }
     }
 
-    // 5. Fit bounds smoothly
+    boundsPointsRef.current = boundsPoints;
+
     if (boundsPoints.length >= 2) {
       map.fitBounds(L.latLngBounds(boundsPoints), {
         padding: [36, 36],
         maxZoom: 16,
       });
     } else if (boundsPoints.length === 1 && boundsPoints[0]) {
-      map.setView(boundsPoints[0], 15);
+      map.setView(boundsPoints[0], 14);
     } else {
       map.setView(DEFAULT_SERVICE_REGION_CENTER, 13);
     }
-  }, [L, pickupLat, pickupLng, pickupAddress, dropoffLat, dropoffLng, dropoffAddress, driverLat, driverLng, polyline]);
+  }, [L, pickupLat, pickupLng, pickupAddress, dropoffLat, dropoffLng, dropoffAddress, driverLat, driverLng, polyline, offerMarkers]);
+
+  const handleRecenterDriver = useCallback(() => {
+    const map = mapRef.current;
+    if (!L || !map) return;
+    if (typeof driverLat === 'number' && typeof driverLng === 'number' && Number.isFinite(driverLat) && Number.isFinite(driverLng)) {
+      map.setView(L.latLng(driverLat, driverLng), 15, { animate: true });
+    } else {
+      map.setView(DEFAULT_SERVICE_REGION_CENTER, 13, { animate: true });
+    }
+  }, [L, driverLat, driverLng]);
+
+  const handleFitRoute = useCallback(() => {
+    const map = mapRef.current;
+    if (!L || !map) return;
+    const pts = boundsPointsRef.current;
+    if (pts.length >= 2) {
+      map.fitBounds(L.latLngBounds(pts), { padding: [36, 36], maxZoom: 16, animate: true });
+    } else if (pts.length === 1 && pts[0]) {
+      map.setView(pts[0], 14, { animate: true });
+    } else {
+      map.setView(DEFAULT_SERVICE_REGION_CENTER, 13, { animate: true });
+    }
+  }, [L]);
 
   return (
-    <div className={`relative ${className || 'h-52 w-full'}`}>
-      <link
-        rel="stylesheet"
-        href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/leaflet.css"
-      />
+    <div className={`relative ${className || 'h-56 w-full'}`}>
       {!L && (
         <div className="absolute inset-0 z-10 flex items-center justify-center bg-surfaceMuted">
-          <span className="text-xs text-textMuted">Loading map & GPS...</span>
+          <span className="text-xs font-medium text-textMuted">Loading live map &amp; GPS...</span>
+        </div>
+      )}
+      {etaBadge && (
+        <div className="pointer-events-none absolute left-3 top-3 z-[400] max-w-[75%] rounded-lg bg-[#0a1628]/90 px-3 py-1.5 text-xs font-bold text-white shadow-md backdrop-blur-xs">
+          {etaBadge}
+        </div>
+      )}
+      {showControls && L && (
+        <div className="absolute right-2.5 top-2.5 z-[400] flex flex-col gap-1.5">
+          <button
+            type="button"
+            onClick={handleRecenterDriver}
+            title="Center on my GPS location"
+            aria-label="Center on my GPS location"
+            className="flex h-9 w-9 items-center justify-center rounded-lg border border-border bg-white/95 text-text shadow-md hover:bg-surfaceMuted"
+          >
+            <Crosshair className="h-4 w-4 text-[#0d9488]" />
+          </button>
+          <button
+            type="button"
+            onClick={handleFitRoute}
+            title="Fit full route"
+            aria-label="Fit full route"
+            className="flex h-9 w-9 items-center justify-center rounded-lg border border-border bg-white/95 text-text shadow-md hover:bg-surfaceMuted"
+          >
+            <Maximize2 className="h-4 w-4 text-text" />
+          </button>
         </div>
       )}
       <div
